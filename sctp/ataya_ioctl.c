@@ -50,13 +50,13 @@ static void aioctl_dump_sctp_bind_addr(struct sctp_bind_addr *b,
     }
 }
 
-static void aioctl_dump_sctp_ep_common(struct sctp_ep_common *base,
+static void aioctl_dump_sctp_ep_common(struct sctp_ep_common *base, int hashent,
     struct ataya_ep_common *ataya_base)
 {
     ASCTP_LOG4("---Dump sctp_ep_common(%#lx): base: %p BEGIN---\n",
         sizeof(*base), base);
 
-    ataya_base->hashent = base->hashent;
+    ataya_base->hashent = hashent;
     ataya_base->type = base->type;
     ataya_base->refcnt = refcount_read(&base->refcnt);
     ataya_base->dead = base->dead;
@@ -381,13 +381,13 @@ static void aioctl_dump_sctp_ulpq(struct sctp_ulpq *q,
 }
 
 // Reference: sctp_association_init()
-static void aioctl_dump_sctp_asoc(struct sctp_association *asoc,
+static void aioctl_dump_sctp_asoc(struct sctp_association *asoc, int hashent,
     struct ataya_association *ataya_asoc)
 {
     ASCTP_LOG4("---Dump sctp_association (Bytes: %#lx) asoc: %p BEGIN---\n",
         sizeof(*asoc),  asoc);
 
-    aioctl_dump_sctp_ep_common(&asoc->base,
+    aioctl_dump_sctp_ep_common(&asoc->base, hashent,
         &ataya_asoc->base);
 
     // struct list_head asocs;
@@ -588,7 +588,7 @@ static int aioctl_dump_sctp_one(struct sctp_endpoint *ep, struct sctp_transport 
     ASCTP_LOG4("sctp_sock -> type: %#x sctp_hmac_alg: %s ep: %p\n",
         sp->type, sp->sctp_hmac_alg?sp->sctp_hmac_alg:"NULL", sp->ep);
     
-    aioctl_dump_sctp_asoc(asoc, &dump->asoc);
+    aioctl_dump_sctp_asoc(asoc, ep->hashent, &dump->asoc);
 out:
     release_sock(sk);
     sctp_transport_put(t);
