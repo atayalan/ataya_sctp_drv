@@ -324,8 +324,7 @@ static void dump_sctp_ep_common(struct sctp_ep_common *base)
     //  struct sctp_ep_common base;
     ASCTP_LOG4("---Dump sctp_ep_common(%#lx): base: %p BEGIN---\n",
         sizeof(*base), base);
-    ASCTP_LOG4("hashent: %d type: %d dead: %u\n",
-        base->hashent, base->type, base->dead);
+    ASCTP_LOG4("type: %d dead: %u\n", base->type, base->dead);
     ASCTP_LOG4("refcnt: %u\n", refcount_read(&base->refcnt));
     ASCTP_LOG4("sk: %p net: %p\n", base->sk, base->net);
     
@@ -344,6 +343,7 @@ static void dump_sctp_ep(struct sctp_endpoint *ep)
 
     ASCTP_LOG4("---Dump sctp_endpoint(%#lx) - ep: %p BEGIN---\n",
         sizeof(*ep), ep);
+    ASCTP_LOG4("hashent: %d\n", ep->hashent);
     
     dump_sctp_ep_common(&ep->base);
     
