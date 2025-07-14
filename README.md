@@ -20,6 +20,16 @@ make TARGET=ataya clean
 make TARGET=ataya
 ```
 
+If you are making SCTP kernel module for the Linux kernel version > 5.15.0-134 then
+   * Enable the flag EXTRA_CFLAGS += -DATAYA_SUPPORT_VER_5_15_0_134 in Makefile
+   * make TARGET=ataya clean
+   * make TARGET=ataya
+
+# Runtime changes
+* rmmod sctp
+* insmod sctp
+* modinfo sctp
+
 # Copy to sctp_ko repository
 
 <a>1</a>: git clone -b BranchName https://github.com/atayalan/sctp_ko
@@ -29,3 +39,5 @@ make TARGET=ataya
 <a>3</a>: cp ataya_sctp_drv/sctp.ko ./sctp-\`uname -r\`.ko
 
 <a>4</a>: Commit the code
+
+
