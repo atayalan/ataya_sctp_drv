@@ -25,9 +25,9 @@ If you are making SCTP kernel module for the Linux kernel version > 5.15.0-134 t
    * make TARGET=ataya clean
    * make TARGET=ataya
 
-# Runtime changes
+# Runtime update the sctp kernel module
 * rmmod sctp
-* insmod sctp
+* insmod sctp OR modprobe sctp
 * modinfo sctp
 
 # Copy to sctp_ko repository
