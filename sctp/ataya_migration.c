@@ -324,7 +324,12 @@ static void dump_sctp_ep_common(struct sctp_ep_common *base)
     //  struct sctp_ep_common base;
     ASCTP_LOG4("---Dump sctp_ep_common(%#lx): base: %p BEGIN---\n",
         sizeof(*base), base);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
     ASCTP_LOG4("type: %d dead: %u\n", base->type, base->dead);
+#else
+    ASCTP_LOG4("hashent: %d type: %d dead: %u\n",
+        base->hashent, base->type, base->dead);
+#endif
     ASCTP_LOG4("refcnt: %u\n", refcount_read(&base->refcnt));
     ASCTP_LOG4("sk: %p net: %p\n", base->sk, base->net);
     
@@ -343,8 +348,10 @@ static void dump_sctp_ep(struct sctp_endpoint *ep)
 
     ASCTP_LOG4("---Dump sctp_endpoint(%#lx) - ep: %p BEGIN---\n",
         sizeof(*ep), ep);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
     ASCTP_LOG4("hashent: %d\n", ep->hashent);
-    
+#endif
+
     dump_sctp_ep_common(&ep->base);
     
     // struct list_head asocs;
@@ -1371,6 +1378,7 @@ static void aproc_exit(void)
 void ataya_sctp_listener_add(struct socket *sock)
 {
     sctp_lentry_t *sle;
+    sctp_lentry_t *sctp_l, *tmp;
 
     ASCTP_LOG0("Add socket: %p sk: %p in listener list\n",
         sock, sock->sk);
@@ -1383,7 +1391,21 @@ void ataya_sctp_listener_add(struct socket *sock)
 
     sle->sock = sock;
     INIT_LIST_HEAD(&sle->list);
+
     spin_lock(&ataya_sctpl_l);
+    // G1-3088: AMF don't have a proper error-recovery mechanism for SCTP sockets
+    // and assumed only one socket listener per AMF, if multiple times requested
+    // then remove existing listener sockets
+    list_for_each_entry_safe(sctp_l, tmp, &ataya_sctp_listeners, list) {
+        // check local ip and port the same as the new one
+        if (sctp_l->sock->sk->sk_rcv_saddr == sock->sk->sk_rcv_saddr &&
+            sctp_l->sock->sk->sk_num == sock->sk->sk_num) {
+            ASCTP_LOG0("Implicit removal of socket: %p sk: %p from listener list\n",
+                sctp_l->sock, sctp_l->sock->sk);
+            list_del_init(&sctp_l->list);
+            kfree(sctp_l);
+        }
+    }
     list_add_tail(&sle->list, &ataya_sctp_listeners);
     spin_unlock(&ataya_sctpl_l);
 }
@@ -1508,9 +1530,22 @@ static int ctrl_restore_sctp_sess(unsigned long ptr)
         goto err;
     }
 
-    // Get the first entry, and assumed only one listeners
-    sctp_l = list_first_entry(&ataya_sctp_listeners,
-        struct sctp_listener_entry, list);
+    // Traverse the list of listeners and find the one
+    // which matches the local_ip and local_port
+    list_for_each_entry(sctp_l, &ataya_sctp_listeners, list) {
+        ASCTP_LOG4("Listener sock: %p sk: %p\n", sctp_l->sock, sctp_l->sock->sk);
+        ASCTP_LOG4("Listener Local: %#x:%#x\n",
+            sctp_l->sock->sk->sk_rcv_saddr, sctp_l->sock->sk->sk_num);
+        ASCTP_LOG4("Restore Local: %#x:%#x\n",
+            rsctp_sess->local_ip, rsctp_sess->local_port);
+        if (sctp_l->sock->sk->sk_rcv_saddr == htonl(rsctp_sess->local_ip) &&
+            sctp_l->sock->sk->sk_num == rsctp_sess->local_port) {
+            ASCTP_LOG4("Found the listener sock: %p sk: %p for restore\n",
+                sctp_l->sock, sctp_l->sock->sk);
+            break;
+        }
+    }
+
     ASCTP_LOG4("Listeners sock: %p\n", sctp_l->sock);
     spin_unlock(&ataya_sctpl_l);
 
