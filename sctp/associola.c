@@ -1172,7 +1172,12 @@ int sctp_assoc_update(struct sctp_association *asoc,
 		/* Add any peer addresses from the new association. */
 		list_for_each_entry(trans, &new->peer.transport_addr_list,
 				    transports)
+#ifdef ATAYA_KERN_VER_5_15_0_134
 			if (!sctp_assoc_add_peer(asoc, &trans->ipaddr,
+#else
+			if (!sctp_assoc_lookup_paddr(asoc, &trans->ipaddr) &&
+								!sctp_assoc_add_peer(asoc, &trans->ipaddr,
+#endif
 						 GFP_ATOMIC, trans->state))
 				return -ENOMEM;
 
