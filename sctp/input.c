@@ -745,6 +745,7 @@ discard:
 }
 
 /* Insert endpoint into the hash table.  */
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 static int __sctp_hash_endpoint(struct sctp_endpoint *ep)
 {
 	struct sock *sk = ep->base.sk;
@@ -799,6 +800,60 @@ out:
 	write_unlock(&head->lock);
 	return err;
 }
+#else
+static int __sctp_hash_endpoint(struct sctp_endpoint *ep)
+{
+	struct sock *sk = ep->base.sk;
+	struct net *net = sock_net(sk);
+	struct sctp_hashbucket *head;
+	struct sctp_ep_common *epb;
+
+	epb = &ep->base;
+	epb->hashent = sctp_ep_hashfn(net, epb->bind_addr.port);
+	head = &sctp_ep_hashtable[epb->hashent];
+
+	if (sk->sk_reuseport) {
+		bool any = sctp_is_ep_boundall(sk);
+		struct sctp_ep_common *epb2;
+		struct list_head *list;
+		int cnt = 0, err = 1;
+
+		list_for_each(list, &ep->base.bind_addr.address_list)
+			cnt++;
+
+		sctp_for_each_hentry(epb2, &head->chain) {
+			struct sock *sk2 = epb2->sk;
+
+			if (!net_eq(sock_net(sk2), net) || sk2 == sk ||
+			    !uid_eq(sock_i_uid(sk2), sock_i_uid(sk)) ||
+			    !sk2->sk_reuseport)
+				continue;
+
+			err = sctp_bind_addrs_check(sctp_sk(sk2),
+						    sctp_sk(sk), cnt);
+			if (!err) {
+				err = reuseport_add_sock(sk, sk2, any);
+				if (err)
+					return err;
+				break;
+			} else if (err < 0) {
+				return err;
+			}
+		}
+
+		if (err) {
+			err = reuseport_alloc(sk, any);
+			if (err)
+				return err;
+		}
+	}
+
+	write_lock(&head->lock);
+	hlist_add_head(&epb->node, &head->chain);
+	write_unlock(&head->lock);
+	return 0;
+}
+#endif
 
 /* Add an endpoint to the hash. Local BH-safe. */
 int sctp_hash_endpoint(struct sctp_endpoint *ep)
@@ -813,6 +868,7 @@ int sctp_hash_endpoint(struct sctp_endpoint *ep)
 }
 
 /* Remove endpoint from the hash table.  */
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 static void __sctp_unhash_endpoint(struct sctp_endpoint *ep)
 {
 	struct sock *sk = ep->base.sk;
@@ -829,6 +885,25 @@ static void __sctp_unhash_endpoint(struct sctp_endpoint *ep)
 	hlist_del_init(&ep->node);
 	write_unlock(&head->lock);
 }
+#else
+static void __sctp_unhash_endpoint(struct sctp_endpoint *ep)
+{
+	struct sock *sk = ep->base.sk;
+	struct sctp_hashbucket *head;
+	struct sctp_ep_common *epb;
+
+	epb = &ep->base;
+	epb->hashent = sctp_ep_hashfn(sock_net(sk), epb->bind_addr.port);
+	head = &sctp_ep_hashtable[epb->hashent];
+
+	if (rcu_access_pointer(sk->sk_reuseport_cb))
+		reuseport_detach_sock(sk);
+
+	write_lock(&head->lock);
+	hlist_del_init(&epb->node);
+	write_unlock(&head->lock);
+}
+#endif
 
 /* Remove endpoint from the hash.  Local BH-safe. */
 void sctp_unhash_endpoint(struct sctp_endpoint *ep)
@@ -859,6 +934,9 @@ static struct sctp_endpoint *__sctp_rcv_lookup_endpoint(
 					const union sctp_addr *paddr)
 {
 	struct sctp_hashbucket *head;
+#ifndef ATAYA_SUPPORT_VER_5_15_0_134
+	struct sctp_ep_common *epb;
+#endif
 	struct sctp_endpoint *ep;
 	struct sock *sk;
 	__be16 lport;
@@ -868,7 +946,12 @@ static struct sctp_endpoint *__sctp_rcv_lookup_endpoint(
 	hash = sctp_ep_hashfn(net, ntohs(lport));
 	head = &sctp_ep_hashtable[hash];
 	read_lock(&head->lock);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	sctp_for_each_hentry(ep, &head->chain) {
+#else
+	sctp_for_each_hentry(epb, &head->chain) {
+		ep = sctp_ep(epb);
+#endif
 		if (sctp_endpoint_is_match(ep, net, laddr))
 			goto hit;
 	}

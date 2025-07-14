@@ -324,7 +324,12 @@ static void dump_sctp_ep_common(struct sctp_ep_common *base)
     //  struct sctp_ep_common base;
     ASCTP_LOG4("---Dump sctp_ep_common(%#lx): base: %p BEGIN---\n",
         sizeof(*base), base);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
     ASCTP_LOG4("type: %d dead: %u\n", base->type, base->dead);
+#else
+    ASCTP_LOG4("hashent: %d type: %d dead: %u\n",
+        base->hashent, base->type, base->dead);
+#endif
     ASCTP_LOG4("refcnt: %u\n", refcount_read(&base->refcnt));
     ASCTP_LOG4("sk: %p net: %p\n", base->sk, base->net);
     
@@ -343,8 +348,10 @@ static void dump_sctp_ep(struct sctp_endpoint *ep)
 
     ASCTP_LOG4("---Dump sctp_endpoint(%#lx) - ep: %p BEGIN---\n",
         sizeof(*ep), ep);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
     ASCTP_LOG4("hashent: %d\n", ep->hashent);
-    
+#endif
+
     dump_sctp_ep_common(&ep->base);
     
     // struct list_head asocs;
@@ -1371,6 +1378,7 @@ static void aproc_exit(void)
 void ataya_sctp_listener_add(struct socket *sock)
 {
     sctp_lentry_t *sle;
+    sctp_lentry_t *sctp_l, *tmp;
 
     ASCTP_LOG0("Add socket: %p sk: %p in listener list\n",
         sock, sock->sk);
@@ -1383,7 +1391,17 @@ void ataya_sctp_listener_add(struct socket *sock)
 
     sle->sock = sock;
     INIT_LIST_HEAD(&sle->list);
+
     spin_lock(&ataya_sctpl_l);
+    // G1-3088: AMF don't have a proper error-recovery mechanism for SCTP sockets
+    // and assumed only one socket listener per AMF, iff multiple times requested
+    // then remove existing listener sockets
+    list_for_each_entry_safe(sctp_l, tmp, &ataya_sctp_listeners, list) {
+        ASCTP_LOG0("Implicit removal of socket: %p sk: %p from listener list\n",
+            sctp_l->sock, sctp_l->sock->sk);
+        list_del_init(&sctp_l->list);
+        kfree(sctp_l);
+	}
     list_add_tail(&sle->list, &ataya_sctp_listeners);
     spin_unlock(&ataya_sctpl_l);
 }

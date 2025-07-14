@@ -3748,7 +3748,11 @@ enum sctp_disposition sctp_sf_ootb(struct net *net,
 		}
 
 		ch = (struct sctp_chunkhdr *)ch_end;
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	} while (ch_end + sizeof(*ch) < skb_tail_pointer(skb));
+#else
+	} while (ch_end < skb_tail_pointer(skb));
+#endif
 
 	if (ootb_shut_ack)
 		return sctp_sf_shut_8_4_5(net, ep, asoc, type, arg, commands);
