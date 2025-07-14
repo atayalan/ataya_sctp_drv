@@ -52,8 +52,8 @@
 
 #include "ataya_log.h"
 
-#define DRV_VERSION 	"0.0.1"
-#define ATAYA_VER_STR	"Ataya-v0.0.1"
+#define DRV_VERSION 	"0.0.2"
+#define ATAYA_VER_STR	"Ataya-v0.0.2"
 
 #define MAX_SCTP_PORT_HASH_ENTRIES (64 * 1024)
 

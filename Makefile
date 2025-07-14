@@ -8,6 +8,33 @@ KVERSION := $(shell uname -r)
 KERNEL_DIR := /usr/src/linux-headers-$(KVERSION)
 KDIR := /lib/modules/$(KVERSION)/build
 
+# Kernel version parsing
+KMAJ = $(shell echo $(KVERSION) | \
+sed -e 's/^\([0-9][0-9]*\)\.[0-9][0-9]*\.[0-9][0-9]*-[0-9][0-9][0-9]*.*/\1/')
+KMIN = $(shell echo $(KVERSION) | \
+sed -e 's/^[0-9][0-9]*\.\([0-9][0-9]*\)\.[0-9][0-9]*-[0-9][0-9][0-9]*.*/\1/')
+KPATCH = $(shell echo $(KVERSION) | \
+sed -e 's/^[0-9][0-9]*\.[0-9][0-9]*\.\([0-9][0-9]*\)-[0-9][0-9][0-9]*.*/\1/')
+KBUILD = $(shell echo $(KVERSION) | \
+sed -e 's/^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-\([0-9][0-9][0-9]*\).*/\1/')
+
+# Function to compare kernel versions
+# Usage: $(call kver_ge, major, minor, patch, build)
+# Returns 1 if the current kernel version is greater than or equal to the specified version
+# Returns 0 otherwise
+# Example: $(call kver_ge, 5, 15, 0, 134)
+# This checks if the current kernel version is greater than or equal to 5.15.0-134
+kver_ge = $(shell \
+echo test | awk '{if($(KMAJ) < $(1)) {print 0} else { \
+if($(KMAJ) > $(1)) {print 1} else { \
+if($(KMIN) < $(2)) {print 0} else { \
+if($(KMIN) > $(2)) {print 1} else { \
+if($(KPATCH) < $(3)) {print 0} else { \
+if($(KPATCH) > $(3)) {print 1} else { \
+if($(KBUILD) < $(4)) {print 0} else { print 1 } \
+}}}}}}}' \
+)
+
 INCLUDEDIR = $(KERNEL_DIR)/include
 
 #EXTRA_CFLAGS += -I $(KERNEL_DIR)
@@ -16,6 +43,11 @@ EXTRA_CFLAGS += -I $(INCLUDEDIR)
 ifeq ($(TARGET),ataya)
 EXTRA_CFLAGS += -DATAYA_MIGRATION_DEF
 EXTRA_CFLAGS += -DATAYA_RESTORE_SSN_DEF
+endif
+
+# For 5.15.0-134 and above
+ifeq ($(call kver_ge,5,15,0,134),1)
+EXTRA_CFLAGS += -DATAYA_SUPPORT_VER_5_15_0_134
 endif
 
 EXTRA_CFLAGS += -DDEBUG -g
