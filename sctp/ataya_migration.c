@@ -1397,6 +1397,13 @@ void ataya_sctp_listener_add(struct socket *sock)
     // and assumed only one socket listener per AMF, if multiple times requested
     // then remove existing listener sockets
     list_for_each_entry_safe(sctp_l, tmp, &ataya_sctp_listeners, list) {
+        // remove NULL socket and sk
+        if (!sctp_l->sock || !sctp_l->sock->sk) {
+            ASCTP_LOG0("Implicit removal of NULL socket from listener list\n");
+            list_del_init(&sctp_l->list);
+            kfree(sctp_l);
+            continue;
+        }
         // check local ip and port the same as the new one
         if (sctp_l->sock->sk->sk_rcv_saddr == sock->sk->sk_rcv_saddr &&
             sctp_l->sock->sk->sk_num == sock->sk->sk_num) {
@@ -1503,7 +1510,7 @@ err:
 static int ctrl_restore_sctp_sess(unsigned long ptr)
 {
     struct restore_sctp_sess *rsctp_sess = NULL;
-    sctp_lentry_t *sctp_l;
+    sctp_lentry_t *sctp_l, *tmp;
     int ret;
 
     rsctp_sess = (struct restore_sctp_sess *) kzalloc(sizeof(*rsctp_sess), GFP_KERNEL);
@@ -1532,7 +1539,15 @@ static int ctrl_restore_sctp_sess(unsigned long ptr)
 
     // Traverse the list of listeners and find the one
     // which matches the local_ip and local_port
-    list_for_each_entry(sctp_l, &ataya_sctp_listeners, list) {
+    list_for_each_entry_safe(sctp_l, tmp, &ataya_sctp_listeners, list) {
+        // check if the listener sock is NULL or sk is NULL
+        if (!sctp_l->sock || !sctp_l->sock->sk) {
+            ASCTP_LOG0("Implicit removal of NULL socket from listener list\n");
+            list_del_init(&sctp_l->list);
+            kfree(sctp_l);
+            continue;
+        }
+
         ASCTP_LOG4("Listener sock: %p sk: %p\n", sctp_l->sock, sctp_l->sock->sk);
         ASCTP_LOG4("Listener Local: %#x:%#x\n",
             sctp_l->sock->sk->sk_rcv_saddr, sctp_l->sock->sk->sk_num);
