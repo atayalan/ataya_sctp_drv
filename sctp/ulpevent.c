@@ -28,8 +28,6 @@
 #include <net/sctp/sctp.h>
 #include <net/sctp/sm.h>
 
-// #include "ataya_log.h"
-
 static void sctp_ulpevent_receive_data(struct sctp_ulpevent *event,
 				       struct sctp_association *asoc);
 static void sctp_ulpevent_release_data(struct sctp_ulpevent *event);
@@ -696,28 +694,21 @@ struct sctp_ulpevent *sctp_ulpevent_make_rcvmsg(struct sctp_association *asoc,
 
 	datalen = ntohs(chunk->chunk_hdr->length);
 
-	if (rx_count >= sk->sk_rcvbuf || !sk_rmem_schedule(sk, skb, datalen)) {
-		// ASCTP_LOG4("rx_count bigger than sk_rcvbuf\n");
+	if (rx_count >= sk->sk_rcvbuf || !sk_rmem_schedule(sk, skb, datalen))
 		goto fail;
-	}
 
 	/* Clone the original skb, sharing the data.  */
 	skb = skb_clone(chunk->skb, gfp);
-	if (!skb) {
-		// ASCTP_LOG4("Clone failure\n");
+	if (!skb)
 		goto fail;
-	}
 
 	/* Now that all memory allocations for this chunk succeeded, we
 	 * can mark it as received so the tsn_map is updated correctly.
 	 */
 	if (sctp_tsnmap_mark(&asoc->peer.tsn_map,
 			     ntohl(chunk->subh.data_hdr->tsn),
-			     chunk->transport)) {
-		// ASCTP_LOG4("TSN marking failure for TSN: %#x\n",
-		// 	ntohl(chunk->subh.data_hdr->tsn));
+			     chunk->transport))
 		goto fail_mark;
-	}
 
 	/* First calculate the padding, so we don't inadvertently
 	 * pass up the wrong length to the user.
@@ -762,6 +753,7 @@ struct sctp_ulpevent *sctp_ulpevent_make_rcvmsg(struct sctp_association *asoc,
 	event->msg_flags |= chunk->chunk_hdr->flags;
 
 	return event;
+
 fail_mark:
 	kfree_skb(skb);
 fail:
@@ -1071,7 +1063,7 @@ void sctp_ulpevent_read_nxtinfo(const struct sctp_ulpevent *event,
 	struct sk_buff *skb;
 	int err;
 
-	skb = sctp_skb_recv_datagram(sk, MSG_PEEK, 1, &err);
+	skb = sctp_skb_recv_datagram(sk, MSG_PEEK | MSG_DONTWAIT, &err);
 	if (skb != NULL) {
 		__sctp_ulpevent_read_nxtinfo(sctp_skb2event(skb),
 					     msghdr, skb);
@@ -1093,10 +1085,8 @@ static void sctp_ulpevent_receive_data(struct sctp_ulpevent *event,
 	sctp_ulpevent_set_owner(event, asoc);
 	sctp_assoc_rwnd_decrease(asoc, skb_headlen(skb));
 
-	if (!skb->data_len) {
-		// ASCTP_LOG4("zero length of data in skb\n");
+	if (!skb->data_len)
 		return;
-	}
 
 	/* Note:  Not clearing the entire event struct as this is just a
 	 * fragment of the real event.  However, we still need to do rwnd

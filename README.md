@@ -4,6 +4,7 @@ Ataya Linux  SCTP Driver for Dump and Restore Support
 
 ## Branches
   * `vx.x.x` - The branch will be created based on Ataya SCTP driver version, and format major.minor.subversion
+  * `v0.0.3` - Ubuntu kernel support branch for `7.0.0-31-generic`
 
 # Compile
 
@@ -18,6 +19,9 @@ For Ataya SCTP driver,
 make TARGET=ataya clean
 make TARGET=ataya
 ```
+
+The build uses the running kernel's headers through `uname -r`; build this
+branch on a host running `7.0.0-31-generic` to produce the matching module.
 
 # Runtime update the sctp kernel module
 * rmmod sctp
