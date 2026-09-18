@@ -10,6 +10,7 @@
 
 #include "ataya_log.h"
 #include "ataya_ioctl.h"
+#include "ataya_migration.h"
 #include "ataya_util.h"
 
 struct proc_dir_entry *proc_ataya_sctp = NULL;
@@ -214,8 +215,7 @@ static int show_listn_info(struct seq_file *s)
         ASCTP_LOG4("sock: %p sk: %p state: %d type: %u\n",
             tsocket, tsocket->sk, tsocket->state, tsocket->type);
         ASCTP_LOG4("---Listeners socket/sock/sctp_sock---\n");
-        ASCTP_LOG4("type: %#x sctp_hmac_alg: %s ep: %p\n",
-            sp->type, sp->sctp_hmac_alg?sp->sctp_hmac_alg:"NULL", sp->ep);
+        ASCTP_LOG4("type: %#x ep: %p\n", sp->type, sp->ep);
         // This endpoint's asocs list will have a no.of 4-way
         // handshake finished associations, later it will be dequeued
         // by applications accept() call
@@ -327,8 +327,7 @@ static void dump_sctp_ep_common(struct sctp_ep_common *base)
 #ifdef ATAYA_SUPPORT_VER_5_15_0_134
     ASCTP_LOG4("type: %d dead: %u\n", base->type, base->dead);
 #else
-    ASCTP_LOG4("hashent: %d type: %d dead: %u\n",
-        base->hashent, base->type, base->dead);
+    ASCTP_LOG4("type: %d dead: %u\n", base->type, base->dead);
 #endif
     ASCTP_LOG4("refcnt: %u\n", refcount_read(&base->refcnt));
     ASCTP_LOG4("sk: %p net: %p\n", base->sk, base->net);
@@ -368,24 +367,18 @@ static void dump_sctp_ep(struct sctp_endpoint *ep)
     }
     
     // __u8 secret_key[SCTP_SECRET_SIZE];
-    dump_data_bytes(ep->secret_key, sizeof(ep->secret_key), "secret_key");
+    ASCTP_LOG4("cookie_auth_key: %p sndbuf_policy: %#x rcvbuf_policy: %#x\n",
+        &ep->cookie_auth_key, ep->sndbuf_policy, ep->rcvbuf_policy);
 
-    ASCTP_LOG4("digest: %p sndbuf_policy: %#x rcvbuf_policy: %#x\n", ep->digest,
-        ep->sndbuf_policy, ep->rcvbuf_policy);
-
-    if (ep->digest) {
-       dump_data_bytes(ep->digest, SCTP_SIGNATURE_SIZE, "ep->digest");
-    }
-
-    ASCTP_LOG4("auth_hmacs: %p auth_hmacs_list: %p auth_chunk_list: %p endpoint_shared_keys: %d\n",
-        ep->auth_hmacs, ep->auth_hmacs_list, ep->auth_chunk_list,
+    ASCTP_LOG4("auth_hmacs_list: %p auth_chunk_list: %p endpoint_shared_keys: %d\n",
+        ep->auth_hmacs_list, ep->auth_chunk_list,
         list_empty(&ep->endpoint_shared_keys));
     ASCTP_LOG4("active_key_id: %#x ecn_enable: %#x auth_enable: %#x\n", ep->active_key_id,
         ep->ecn_enable, ep->auth_enable);
     ASCTP_LOG4("intl_enable: %#x prsctp_enable: %#x asconf_enable: %#x\n", ep->intl_enable,
         ep->prsctp_enable, ep->asconf_enable);
-    ASCTP_LOG4("reconf_enable: %#x strreset_enable: %#x secid: %#x peer_secid: %#x\n",
-        ep->reconf_enable, ep->strreset_enable, ep->secid, ep->peer_secid);
+    ASCTP_LOG4("reconf_enable: %#x strreset_enable: %#x\n",
+        ep->reconf_enable, ep->strreset_enable);
 
     // TODO: struct rcu_head rcu;
 
@@ -467,15 +460,15 @@ static void dump_sctp_transport(struct sctp_transport *t)
     // struct list_head send_ready;
 
     // cacc
-    ASCTP_LOG4("next_tsn_at_change: %#x changeover_active: %#x cycling_changeover: %#x cacc_saw_newack: %#x\n", 
-        t->cacc.next_tsn_at_change, t->cacc.changeover_active, 
+    ASCTP_LOG4("next_tsn_at_change: %#x changeover_active: %#x cycling_changeover: %#x cacc_saw_newack: %#x\n",
+        t->cacc.next_tsn_at_change, t->cacc.changeover_active,
         t->cacc.cycling_changeover, t->cacc.cacc_saw_newack);
     // pl
-    ASCTP_LOG4("last_rtx_chunks: %#x pmtu: %#x probe_size: %#x probe_high: %#x\n", 
-        t->pl.last_rtx_chunks, t->pl.pmtu, 
+    ASCTP_LOG4("pmtu: %#x probe_size: %#x probe_high: %#x\n",
+        t->pl.pmtu,
         t->pl.probe_size, t->pl.probe_high);
-    ASCTP_LOG4("probe_count: %#x raise_count: %#x state: %#x\n", 
-        t->pl.probe_count, t->pl.raise_count, 
+    ASCTP_LOG4("probe_count: %#x state: %#x\n",
+        t->pl.probe_count,
         t->pl.state);
 
     ASCTP_LOG4("hb_nonce: %#llx\n", t->hb_nonce);
@@ -513,11 +506,7 @@ static void dump_sctp_cookie(struct sctp_cookie *c)
     dump_data_bytes((u8 *) &c->auth_chunks, sizeof(c->auth_chunks), "auth_chunks");
 
     // struct sctp_init_chunk peer_init[];
-    if (c->raw_addr_list_len) {
-        dump_data_bytes((u8 *) &c->peer_init, sizeof(struct sctp_init_chunk), "peer_init[0]");
-    } else {
-        ASCTP_LOG4("No peer_init\n");
-    }
+    ASCTP_LOG4("peer_init is stored outside struct sctp_cookie in kernel 7.0\n");
     
     ASCTP_LOG4("---Dump sctp_cookie (Bytes: %#lx) c: %p END---\n",
         sizeof(*c),  c);
@@ -590,7 +579,6 @@ static void dump_asoc_peer(struct sctp_association *asoc)
     ASCTP_LOG4("ecn_capable: %u\n", asoc->peer.ecn_capable);
     ASCTP_LOG4("ipv4_address: %u\n", asoc->peer.ipv4_address);
     ASCTP_LOG4("ipv6_address: %u\n", asoc->peer.ipv6_address);
-    ASCTP_LOG4("hostname_address: %u\n", asoc->peer.hostname_address);
     ASCTP_LOG4("asconf_capable: %u\n", asoc->peer.asconf_capable);
     ASCTP_LOG4("prsctp_capable: %u\n", asoc->peer.prsctp_capable);
     ASCTP_LOG4("reconf_capable: %u\n", asoc->peer.reconf_capable);
@@ -831,8 +819,7 @@ static int sctp_dump_one(struct sctp_endpoint *ep, struct sctp_transport *t, voi
     sp = sctp_sk(sk);
     ASCTP_LOG4("sk: %p ep: %p t: %p asoc: %p sp: %p\n",
         sk, ep, t, asoc, sp);
-    ASCTP_LOG4("sctp_sock -> type: %#x sctp_hmac_alg: %s ep: %p\n",
-        sp->type, sp->sctp_hmac_alg?sp->sctp_hmac_alg:"NULL", sp->ep);
+    ASCTP_LOG4("sctp_sock -> type: %#x ep: %p\n", sp->type, sp->ep);
     
     // 1) Dump the given arguments
     // 1.1) Endpoint
@@ -873,7 +860,7 @@ static int dump_sk_rd(struct seq_file *s, void *v)
     seq_printf(s, "Paddr: %#x-%#x\n", paddr.v4.sin_addr.s_addr, paddr.v4.sin_port);
 
     if (!ioctl_sim) {
-        sctp_transport_lookup_process(sctp_dump_one,
+        ataya_transport_lookup_process(sctp_dump_one,
             net,
             &laddr,
             &paddr,

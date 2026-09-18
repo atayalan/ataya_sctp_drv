@@ -37,20 +37,20 @@ if($(KBUILD) < $(4)) {print 0} else { print 1 } \
 
 INCLUDEDIR = $(KERNEL_DIR)/include
 
-#EXTRA_CFLAGS += -I $(KERNEL_DIR)
-EXTRA_CFLAGS += -I $(INCLUDEDIR)
+#ccflags-y += -I $(KERNEL_DIR)
+ccflags-y += -I $(INCLUDEDIR)
 
 ifeq ($(TARGET),ataya)
-EXTRA_CFLAGS += -DATAYA_MIGRATION_DEF
-EXTRA_CFLAGS += -DATAYA_RESTORE_SSN_DEF
+ccflags-y += -DATAYA_MIGRATION_DEF
+ccflags-y += -DATAYA_RESTORE_SSN_DEF
 endif
 
 # For 5.15.0-134 and above
 ifeq ($(call kver_ge,5,15,0,134),1)
-EXTRA_CFLAGS += -DATAYA_SUPPORT_VER_5_15_0_134
+ccflags-y += -DATAYA_SUPPORT_VER_5_15_0_134
 endif
 
-EXTRA_CFLAGS += -DDEBUG -g
+ccflags-y += -DDEBUG -g
 
 obj-m += sctp.o
 obj-m += sctp_diag.o
@@ -79,6 +79,7 @@ sctp-objs := sctp/sm_statetable.o \
 			sctp/auth.o \
 	  		sctp/offload.o \
 			sctp/stream_sched.o \
+			sctp/stream_sched_fc.o \
 			sctp/stream_sched_prio.o \
 	  		sctp/stream_sched_rr.o \
 			sctp/stream_interleave.o \
@@ -110,9 +111,8 @@ endif
 sctp_diag-objs := sctp/diag.o
 
 all:
-	echo $(EXTRA_CFLAGS)
+	echo $(ccflags-y)
 	$(MAKE) -C $(KDIR) M=$(PWD) modules
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(PWD) clean
-
