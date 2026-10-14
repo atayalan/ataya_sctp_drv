@@ -9628,6 +9628,18 @@ static int sctp_sock_migrate(struct sock *oldsk, struct sock *newsk,
 	if (sctp_state(assoc, CLOSED) && sctp_style(newsk, TCP)) {
 		inet_sk_set_state(newsk, SCTP_SS_CLOSED);
 		newsk->sk_shutdown |= RCV_SHUTDOWN;
+	} else if ((sctp_state(assoc, SHUTDOWN_RECEIVED) ||
+		    sctp_state(assoc, SHUTDOWN_ACK_SENT)) &&
+		   sctp_style(newsk, TCP)) {
+		/* The peer's SHUTDOWN arrived while the association still
+		 * belonged to the listening socket, so sctp_cmd_new_state()
+		 * could not set RCV_SHUTDOWN on this socket. Set it here as
+		 * that path would have; otherwise, once SHUTDOWN COMPLETE frees
+		 * the association, this socket never becomes readable and
+		 * the user never sees EOF.
+		 */
+		inet_sk_set_state(newsk, SCTP_SS_CLOSING);
+		newsk->sk_shutdown |= RCV_SHUTDOWN;
 	} else {
 		inet_sk_set_state(newsk, SCTP_SS_ESTABLISHED);
 	}
