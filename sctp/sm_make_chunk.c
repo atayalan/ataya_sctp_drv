@@ -47,6 +47,8 @@
 #include <net/sctp/sctp.h>
 #include <net/sctp/sm.h>
 
+#include "ataya_log.h"
+
 static struct sctp_chunk *sctp_make_control(const struct sctp_association *asoc,
 					    __u8 type, __u8 flags, int paylen,
 					    gfp_t gfp);
@@ -766,7 +768,7 @@ struct sctp_chunk *sctp_make_sack(struct sctp_association *asoc)
 	memset(gabs, 0, sizeof(gabs));
 	ctsn = sctp_tsnmap_get_ctsn(map);
 
-	pr_debug("%s: sackCTSNAck sent:0x%x\n", __func__, ctsn);
+	ASCTP_LOG4("sackCTSNAck sent:0x%x\n", ctsn);
 
 	/* How much room is needed in the chunk? */
 	num_gabs = sctp_tsnmap_num_gabs(map, gabs);
@@ -1384,7 +1386,7 @@ struct sctp_chunk *sctp_chunkify(struct sk_buff *skb,
 	if (!retval)
 		goto nodata;
 	if (!sk)
-		pr_debug("%s: chunkifying skb:%p w/o an sk\n", __func__, skb);
+		ASCTP_LOG4("chunkifying skb:%p w/o an sk\n", skb);
 
 	INIT_LIST_HEAD(&retval->list);
 	retval->skb		= skb;
@@ -2303,8 +2305,8 @@ static enum sctp_ierror sctp_verify_param(struct net *net,
 		break;
 unhandled:
 	default:
-		pr_debug("%s: unrecognized param:%d for chunk:%d\n",
-			 __func__, ntohs(param.p->type), cid);
+		ASCTP_LOG4("unrecognized param:%d for chunk:%d\n",
+			ntohs(param.p->type), cid);
 
 		retval = sctp_process_unk_param(asoc, param, chunk, err_chunk);
 		break;
@@ -2770,8 +2772,8 @@ fall_through:
 		 * called prior to this routine.  Simply log the error
 		 * here.
 		 */
-		pr_debug("%s: ignoring param:%d for association:%p.\n",
-			 __func__, ntohs(param.p->type), asoc);
+		ASCTP_LOG4("ignoring param:%d for association:%p.\n",
+			ntohs(param.p->type), asoc);
 		break;
 	}
 
@@ -2913,9 +2915,9 @@ struct sctp_chunk *sctp_make_asconf_update_ip(struct sctp_association *asoc,
 			totallen += addr_param_len;
 			del_pickup = 1;
 
-			pr_debug("%s: picked same-scope del_pending addr, "
-				 "totallen for all addresses is %d\n",
-				 __func__, totallen);
+			ASCTP_LOG4("picked same-scope del_pending addr, "
+				"totallen for all addresses is %d\n",
+				totallen);
 		}
 	}
 
@@ -3374,11 +3376,12 @@ struct sctp_chunk *sctp_process_asconf(struct sctp_association *asoc,
 			goto done;
 	}
 done:
+	asoc->peer.addip_serial++;
+
 	/* If we are sending a new ASCONF_ACK hold a reference to it in assoc
 	 * after freeing the reference to old asconf ack if any.
 	 */
 	if (asconf_ack) {
-		asoc->peer.addip_serial++;
 		sctp_chunk_hold(asconf_ack);
 		list_add_tail(&asconf_ack->transmitted_list,
 			      &asoc->asconf_ack_list);
@@ -3483,7 +3486,12 @@ static __be16 sctp_get_asconf_response(struct sctp_chunk *asconf_ack,
 			case SCTP_PARAM_ERR_CAUSE:
 				length = sizeof(*asconf_ack_param);
 				err_param = (void *)asconf_ack_param + length;
-				return err_param->cause;
+				asconf_ack_len -= length;
+				if (asconf_ack_len > 0)
+					return err_param->cause;
+				else
+					return SCTP_ERROR_INV_PARAM;
+				break;
 			default:
 				return SCTP_ERROR_INV_PARAM;
 			}
