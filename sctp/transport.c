@@ -34,18 +34,34 @@
 #include <net/sctp/sctp.h>
 #include <net/sctp/sm.h>
 
+#include "ataya_log.h"
+
 /* 1st Level Abstractions.  */
 
 /* Initialize a new transport from provided memory.  */
+#ifndef ATAYA_MIGRATION_DEF
 static struct sctp_transport *sctp_transport_init(struct net *net,
 						  struct sctp_transport *peer,
 						  const union sctp_addr *addr,
 						  gfp_t gfp)
+#else
+struct sctp_transport *sctp_transport_init(struct net *net,
+						  struct sctp_transport *peer,
+						  const union sctp_addr *addr,
+						  gfp_t gfp)
+#endif
 {
+	// ASCTP_LOG0("Entry - addr->sa.sa_family: %#x\n",
+	// 	addr->sa.sa_family);
 	/* Copy in the address.  */
 	peer->af_specific = sctp_get_af_specific(addr->sa.sa_family);
-	memcpy(&peer->ipaddr, addr, peer->af_specific->sockaddr_len);
-	memset(&peer->saddr, 0, sizeof(union sctp_addr));
+	if (peer->af_specific) {
+		memcpy(&peer->ipaddr, addr, peer->af_specific->sockaddr_len);
+		memset(&peer->saddr, 0, sizeof(union sctp_addr));
+	} else {
+		ASCTP_LOG0("Failed to set addr.familyt addr->sa.sa_family: %#x\n",
+			addr->sa.sa_family);
+	}
 
 	peer->sack_generation = 0;
 
@@ -302,15 +318,15 @@ void sctp_transport_pl_send(struct sctp_transport *t)
 	}
 
 out:
-	pr_debug("%s: PLPMTUD: transport: %p, state: %d, pmtu: %d, size: %d, high: %d\n",
-		 __func__, t, t->pl.state, t->pl.pmtu, t->pl.probe_size, t->pl.probe_high);
+	ASCTP_LOG4("PLPMTUD: transport: %p, state: %d, pmtu: %d, size: %d, high: %d\n",
+		t, t->pl.state, t->pl.pmtu, t->pl.probe_size, t->pl.probe_high);
 	t->pl.probe_count++;
 }
 
 bool sctp_transport_pl_recv(struct sctp_transport *t)
 {
-	pr_debug("%s: PLPMTUD: transport: %p, state: %d, pmtu: %d, size: %d, high: %d\n",
-		 __func__, t, t->pl.state, t->pl.pmtu, t->pl.probe_size, t->pl.probe_high);
+	ASCTP_LOG4("PLPMTUD: transport: %p, state: %d, pmtu: %d, size: %d, high: %d\n",
+		t, t->pl.state, t->pl.pmtu, t->pl.probe_size, t->pl.probe_high);
 
 	t->pl.pmtu = t->pl.probe_size;
 	t->pl.probe_count = 0;
@@ -354,8 +370,8 @@ bool sctp_transport_pl_recv(struct sctp_transport *t)
 
 static bool sctp_transport_pl_toobig(struct sctp_transport *t, u32 pmtu)
 {
-	pr_debug("%s: PLPMTUD: transport: %p, state: %d, pmtu: %d, size: %d, ptb: %d\n",
-		 __func__, t, t->pl.state, t->pl.pmtu, t->pl.probe_size, pmtu);
+	ASCTP_LOG4("PLPMTUD: transport: %p, state: %d, pmtu: %d, size: %d, ptb: %d\n",
+		t, t->pl.state, t->pl.pmtu, t->pl.probe_size, pmtu);
 
 	if (pmtu < SCTP_MIN_PLPMTU || pmtu >= t->pl.probe_size)
 		return false;
@@ -461,6 +477,7 @@ void sctp_transport_route(struct sctp_transport *transport,
 	else
 		af->get_saddr(opt, transport, &transport->fl);
 
+	// ASCTP_LOG0("call of sctp_transport_pmtu");
 	sctp_transport_pmtu(transport, sctp_opt2sk(opt));
 
 	/* Initialize sk->sk_rcv_saddr, if the transport is the
@@ -491,7 +508,7 @@ void sctp_transport_update_rto(struct sctp_transport *tp, __u32 rtt)
 {
 	if (unlikely(!tp->rto_pending))
 		/* We should not be doing any RTO updates unless rto_pending is set.  */
-		pr_debug("%s: rto_pending not set on transport %p!\n", __func__, tp);
+		ASCTP_LOG4("rto_pending not set on transport %p!\n", tp);
 
 	if (tp->rttvar || tp->srtt) {
 		struct net *net = tp->asoc->base.net;
@@ -552,8 +569,8 @@ void sctp_transport_update_rto(struct sctp_transport *tp, __u32 rtt)
 	 */
 	tp->rto_pending = 0;
 
-	pr_debug("%s: transport:%p, rtt:%d, srtt:%d rttvar:%d, rto:%ld\n",
-		 __func__, tp, rtt, tp->srtt, tp->rttvar, tp->rto);
+	ASCTP_LOG4("transport:%p, rtt:%d, srtt:%d rttvar:%d, rto:%ld\n",
+		tp, rtt, tp->srtt, tp->rttvar, tp->rto);
 }
 
 /* This routine updates the transport's cwnd and partial_bytes_acked
@@ -608,10 +625,10 @@ void sctp_transport_raise_cwnd(struct sctp_transport *transport,
 		else
 			cwnd += bytes_acked;
 
-		pr_debug("%s: slow start: transport:%p, bytes_acked:%d, "
-			 "cwnd:%d, ssthresh:%d, flight_size:%d, pba:%d\n",
-			 __func__, transport, bytes_acked, cwnd, ssthresh,
-			 flight_size, pba);
+		ASCTP_LOG4("slow start: transport:%p, bytes_acked:%d, "
+			"cwnd:%d, ssthresh:%d, flight_size:%d, pba:%d\n",
+			transport, bytes_acked, cwnd, ssthresh,
+			flight_size, pba);
 	} else {
 		/* RFC 2960 7.2.2 Whenever cwnd is greater than ssthresh,
 		 * upon each SACK arrival, increase partial_bytes_acked
@@ -643,11 +660,11 @@ void sctp_transport_raise_cwnd(struct sctp_transport *transport,
 			cwnd += pmtu;
 		}
 
-		pr_debug("%s: congestion avoidance: transport:%p, "
-			 "bytes_acked:%d, cwnd:%d, ssthresh:%d, "
-			 "flight_size:%d, pba:%d\n", __func__,
-			 transport, bytes_acked, cwnd, ssthresh,
-			 flight_size, pba);
+		ASCTP_LOG4("congestion avoidance: transport:%p, "
+			"bytes_acked:%d, cwnd:%d, ssthresh:%d, "
+			"flight_size:%d, pba:%d\n",
+			transport, bytes_acked, cwnd, ssthresh,
+			flight_size, pba);
 	}
 
 	transport->cwnd = cwnd;
@@ -744,9 +761,9 @@ void sctp_transport_lower_cwnd(struct sctp_transport *transport,
 
 	transport->partial_bytes_acked = 0;
 
-	pr_debug("%s: transport:%p, reason:%d, cwnd:%d, ssthresh:%d\n",
-		 __func__, transport, reason, transport->cwnd,
-		 transport->ssthresh);
+	ASCTP_LOG4("transport:%p, reason:%d, cwnd:%d, ssthresh:%d\n",
+		transport, reason, transport->cwnd,
+		transport->ssthresh);
 }
 
 /* Apply Max.Burst limit to the congestion window:

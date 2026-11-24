@@ -39,9 +39,16 @@
 #include <net/sctp/sctp.h>
 #include <net/sctp/sm.h>
 
+#include "ataya_log.h"
+
 /* Forward declarations for internal functions. */
 static void sctp_select_active_and_retran_path(struct sctp_association *asoc);
+
+#ifndef ATAYA_MIGRATION_DEF
 static void sctp_assoc_bh_rcv(struct work_struct *work);
+#else
+void sctp_assoc_bh_rcv(struct work_struct *work);
+#endif
 static void sctp_assoc_free_asconf_acks(struct sctp_association *asoc);
 static void sctp_assoc_free_asconf_queue(struct sctp_association *asoc);
 
@@ -298,7 +305,7 @@ struct sctp_association *sctp_association_new(const struct sctp_endpoint *ep,
 
 	SCTP_DBG_OBJCNT_INC(assoc);
 
-	pr_debug("Created asoc %p\n", asoc);
+	ASCTP_LOG4("Created asoc %p\n", asoc);
 
 	return asoc;
 
@@ -486,8 +493,8 @@ void sctp_assoc_rm_peer(struct sctp_association *asoc,
 	struct list_head *pos;
 	struct sctp_chunk *ch;
 
-	pr_debug("%s: association:%p addr:%pISpc\n",
-		 __func__, asoc, &peer->ipaddr.sa);
+	ASCTP_LOG4("association: %p addr: %pISpc\n",
+		asoc, &peer->ipaddr.sa);
 
 	/* If we are to remove the current retran_path, update it
 	 * to the next peer before removing this peer from the list.
@@ -601,8 +608,8 @@ struct sctp_transport *sctp_assoc_add_peer(struct sctp_association *asoc,
 	/* AF_INET and AF_INET6 share common port field. */
 	port = ntohs(addr->v4.sin_port);
 
-	pr_debug("%s: association:%p addr:%pISpc state:%d\n", __func__,
-		 asoc, &addr->sa, peer_state);
+	ASCTP_LOG4("association: %p addr: %pISpc state: %d\n",
+		asoc, &addr->sa, peer_state);
 
 	/* Set the port if it has not been set yet.  */
 	if (0 == asoc->peer.port)
@@ -986,7 +993,11 @@ out:
 }
 
 /* Do delayed input processing.  This is scheduled by sctp_rcv(). */
+#ifndef ATAYA_MIGRATION_DEF
 static void sctp_assoc_bh_rcv(struct work_struct *work)
+#else
+void sctp_assoc_bh_rcv(struct work_struct *work)
+#endif
 {
 	struct sctp_association *asoc =
 		container_of(work, struct sctp_association,
@@ -1170,7 +1181,12 @@ int sctp_assoc_update(struct sctp_association *asoc,
 		/* Add any peer addresses from the new association. */
 		list_for_each_entry(trans, &new->peer.transport_addr_list,
 				    transports)
+#ifdef ATAYA_KERN_VER_5_15_0_134
 			if (!sctp_assoc_add_peer(asoc, &trans->ipaddr,
+#else
+			if (!sctp_assoc_lookup_paddr(asoc, &trans->ipaddr) &&
+								!sctp_assoc_add_peer(asoc, &trans->ipaddr,
+#endif
 						 GFP_ATOMIC, trans->state))
 				return -ENOMEM;
 
@@ -1317,8 +1333,8 @@ void sctp_assoc_update_retran_path(struct sctp_association *asoc)
 	if (trans_next)
 		asoc->peer.retran_path = trans_next;
 
-	pr_debug("%s: association:%p updated new path to addr:%pISpc\n",
-		 __func__, asoc, &asoc->peer.retran_path->ipaddr.sa);
+	ASCTP_LOG4("association: %p updated new path to addr: %pISpc\n",
+		asoc, &asoc->peer.retran_path->ipaddr.sa);
 }
 
 static void sctp_select_active_and_retran_path(struct sctp_association *asoc)
@@ -1427,8 +1443,8 @@ void sctp_assoc_set_pmtu(struct sctp_association *asoc, __u32 pmtu)
 		sctp_assoc_update_frag_point(asoc);
 	}
 
-	pr_debug("%s: asoc:%p, pmtu:%d, frag_point:%d\n", __func__, asoc,
-		 asoc->pathmtu, asoc->frag_point);
+	ASCTP_LOG4("asoc:%p, pmtu:%d, frag_point:%d\n", asoc,
+		asoc->pathmtu, asoc->frag_point);
 }
 
 /* Update the association's pmtu and frag_point by going through all the
@@ -1506,9 +1522,9 @@ void sctp_assoc_rwnd_increase(struct sctp_association *asoc, unsigned int len)
 		asoc->rwnd_press -= change;
 	}
 
-	pr_debug("%s: asoc:%p rwnd increased by %d to (%u, %u) - %u\n",
-		 __func__, asoc, len, asoc->rwnd, asoc->rwnd_over,
-		 asoc->a_rwnd);
+	ASCTP_LOG4("asoc:%p rwnd increased by %d to (%u, %u) - %u\n",
+		asoc, len, asoc->rwnd, asoc->rwnd_over,
+		asoc->a_rwnd);
 
 	/* Send a window update SACK if the rwnd has increased by at least the
 	 * minimum of the association's PMTU and half of the receive buffer.
@@ -1518,9 +1534,9 @@ void sctp_assoc_rwnd_increase(struct sctp_association *asoc, unsigned int len)
 	if (sctp_peer_needs_update(asoc)) {
 		asoc->a_rwnd = asoc->rwnd;
 
-		pr_debug("%s: sending window update SACK- asoc:%p rwnd:%u "
-			 "a_rwnd:%u\n", __func__, asoc, asoc->rwnd,
-			 asoc->a_rwnd);
+		ASCTP_LOG4("sending window update SACK- asoc:%p rwnd:%u "
+			"a_rwnd:%u\n", asoc, asoc->rwnd,
+			asoc->a_rwnd);
 
 		sack = sctp_make_sack(asoc);
 		if (!sack)
@@ -1544,9 +1560,9 @@ void sctp_assoc_rwnd_decrease(struct sctp_association *asoc, unsigned int len)
 	int over = 0;
 
 	if (unlikely(!asoc->rwnd || asoc->rwnd_over))
-		pr_debug("%s: association:%p has asoc->rwnd:%u, "
-			 "asoc->rwnd_over:%u!\n", __func__, asoc,
-			 asoc->rwnd, asoc->rwnd_over);
+		ASCTP_LOG4("association:%p has asoc->rwnd:%u, "
+			"asoc->rwnd_over:%u!\n", asoc,
+			asoc->rwnd, asoc->rwnd_over);
 
 	if (asoc->ep->rcvbuf_policy)
 		rx_count = atomic_read(&asoc->rmem_alloc);
@@ -1572,9 +1588,9 @@ void sctp_assoc_rwnd_decrease(struct sctp_association *asoc, unsigned int len)
 		asoc->rwnd = 0;
 	}
 
-	pr_debug("%s: asoc:%p rwnd decreased by %d to (%u, %u, %u)\n",
-		 __func__, asoc, len, asoc->rwnd, asoc->rwnd_over,
-		 asoc->rwnd_press);
+	ASCTP_LOG4("asoc:%p rwnd decreased by %d to (%u, %u, %u)\n",
+		asoc, len, asoc->rwnd, asoc->rwnd_over,
+		asoc->rwnd_press);
 }
 
 /* Build the bind address list for the association based on info from the
