@@ -38,6 +38,8 @@
 #include <net/sctp/stream_sched.h>
 #include <trace/events/sctp.h>
 
+#include "ataya_log.h"
+
 /* Declare internal functions here.  */
 static int sctp_acked(struct sctp_sackhdr *sack, __u32 tsn);
 static void sctp_check_transmitted(struct sctp_outq *q,
@@ -282,7 +284,7 @@ void sctp_outq_tail(struct sctp_outq *q, struct sctp_chunk *chunk, gfp_t gfp)
 {
 	struct net *net = q->asoc->base.net;
 
-	pr_debug("%s: outq:%p, chunk:%p[%s]\n", __func__, q, chunk,
+	ASCTP_LOG4("outq:%p, chunk:%p[%s]\n", q, chunk,
 		 chunk && chunk->chunk_hdr ?
 		 sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)) :
 		 "illegal chunk");
@@ -291,10 +293,10 @@ void sctp_outq_tail(struct sctp_outq *q, struct sctp_chunk *chunk, gfp_t gfp)
 	 * immediately.
 	 */
 	if (sctp_chunk_is_data(chunk)) {
-		pr_debug("%s: outqueueing: outq:%p, chunk:%p[%s])\n",
-			 __func__, q, chunk, chunk && chunk->chunk_hdr ?
-			 sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)) :
-			 "illegal chunk");
+		ASCTP_LOG4("outqueueing: outq:%p, chunk:%p[%s])\n",
+			q, chunk, chunk && chunk->chunk_hdr ?
+			sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)) :
+			"illegal chunk");
 
 		sctp_outq_tail_data(q, chunk);
 		if (chunk->asoc->peer.prsctp_capable &&
@@ -525,8 +527,8 @@ void sctp_retransmit_mark(struct sctp_outq *q,
 		}
 	}
 
-	pr_debug("%s: transport:%p, reason:%d, cwnd:%d, ssthresh:%d, "
-		 "flight_size:%d, pba:%d\n", __func__, transport, reason,
+	ASCTP_LOG4("transport:%p, reason:%d, cwnd:%d, ssthresh:%d, "
+		 "flight_size:%d, pba:%d\n", transport, reason,
 		 transport->cwnd, transport->ssthresh, transport->flight_size,
 		 transport->partial_bytes_acked);
 }
@@ -1101,12 +1103,12 @@ static void sctp_outq_flush_data(struct sctp_flush_ctx *ctx,
 
 		sctp_outq_select_transport(ctx, chunk);
 
-		pr_debug("%s: outq:%p, chunk:%p[%s], tx-tsn:0x%x skb->head:%p skb->users:%d\n",
-			 __func__, ctx->q, chunk, chunk && chunk->chunk_hdr ?
-			 sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)) :
-			 "illegal chunk", ntohl(chunk->subh.data_hdr->tsn),
-			 chunk->skb ? chunk->skb->head : NULL, chunk->skb ?
-			 refcount_read(&chunk->skb->users) : -1);
+		ASCTP_LOG4("outq:%p, chunk:%p[%s], tx-tsn:0x%x skb->head:%p skb->users:%d\n",
+			ctx->q, chunk, chunk && chunk->chunk_hdr ?
+			sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)) :
+			"illegal chunk", ntohl(chunk->subh.data_hdr->tsn),
+			chunk->skb ? chunk->skb->head : NULL, chunk->skb ?
+			refcount_read(&chunk->skb->users) : -1);
 
 		/* Add the chunk to the packet.  */
 		status = sctp_packet_transmit_chunk(ctx->packet, chunk, 0,
@@ -1115,9 +1117,9 @@ static void sctp_outq_flush_data(struct sctp_flush_ctx *ctx,
 			/* We could not append this chunk, so put
 			 * the chunk back on the output queue.
 			 */
-			pr_debug("%s: could not transmit tsn:0x%x, status:%d\n",
-				 __func__, ntohl(chunk->subh.data_hdr->tsn),
-				 status);
+			ASCTP_LOG4("could not transmit tsn:0x%x, status:%d\n",
+				ntohl(chunk->subh.data_hdr->tsn),
+				status);
 
 			sctp_outq_head_data(ctx->q, chunk);
 			break;
@@ -1401,9 +1403,9 @@ int sctp_outq_sack(struct sctp_outq *q, struct sctp_chunk *chunk)
 
 	asoc->stream.si->generate_ftsn(q, sack_ctsn);
 
-	pr_debug("%s: sack cumulative tsn ack:0x%x\n", __func__, sack_ctsn);
-	pr_debug("%s: cumulative tsn ack of assoc:%p is 0x%x, "
-		 "advertised peer ack point:0x%x\n", __func__, asoc, ctsn,
+	ASCTP_LOG4("sack cumulative tsn ack:0x%x\n", sack_ctsn);
+	ASCTP_LOG4("cumulative tsn ack of assoc:%p is 0x%x, "
+		 "advertised peer ack point:0x%x\n", asoc, ctsn,
 		 asoc->adv_peer_ack_point);
 
 	return sctp_outq_is_empty(q);
@@ -1577,8 +1579,8 @@ static void sctp_check_transmitted(struct sctp_outq *q,
 			}
 		} else {
 			if (tchunk->tsn_gap_acked) {
-				pr_debug("%s: receiver reneged on data TSN:0x%x\n",
-					 __func__, tsn);
+				ASCTP_LOG4("receiver reneged on data TSN:0x%x\n",
+					tsn);
 
 				tchunk->tsn_gap_acked = 0;
 
@@ -1674,8 +1676,8 @@ static void sctp_check_transmitted(struct sctp_outq *q,
 			    !list_empty(&tlist) &&
 			    (sack_ctsn+2 == q->asoc->next_tsn) &&
 			    q->asoc->state < SCTP_STATE_SHUTDOWN_PENDING) {
-				pr_debug("%s: sack received for zero window "
-					 "probe:%u\n", __func__, sack_ctsn);
+				ASCTP_LOG4("sack received for zero window "
+					 "probe:%u\n", sack_ctsn);
 
 				q->asoc->overall_error_count = 0;
 				transport->error_count = 0;
@@ -1742,8 +1744,8 @@ static void sctp_mark_missing(struct sctp_outq *q,
 						count_of_newacks, tsn)) {
 				chunk->tsn_missing_report++;
 
-				pr_debug("%s: tsn:0x%x missing counter:%d\n",
-					 __func__, tsn, chunk->tsn_missing_report);
+				ASCTP_LOG4("tsn:0x%x missing counter:%d\n",
+					tsn, chunk->tsn_missing_report);
 			}
 		}
 		/*
@@ -1763,10 +1765,10 @@ static void sctp_mark_missing(struct sctp_outq *q,
 		if (do_fast_retransmit)
 			sctp_retransmit(q, transport, SCTP_RTXR_FAST_RTX);
 
-		pr_debug("%s: transport:%p, cwnd:%d, ssthresh:%d, "
-			 "flight_size:%d, pba:%d\n",  __func__, transport,
-			 transport->cwnd, transport->ssthresh,
-			 transport->flight_size, transport->partial_bytes_acked);
+		ASCTP_LOG4("transport:%p, cwnd:%d, ssthresh:%d, "
+			"flight_size:%d, pba:%d\n", transport,
+			transport->cwnd, transport->ssthresh,
+			transport->flight_size, transport->partial_bytes_acked);
 	}
 }
 

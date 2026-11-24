@@ -41,6 +41,8 @@
 #include <net/sctp/sm.h>
 #include <net/sctp/checksum.h>
 
+#include "ataya_log.h"
+
 /* Forward declarations for private helpers. */
 static enum sctp_xmit __sctp_packet_append_chunk(struct sctp_packet *packet,
 						 struct sctp_chunk *chunk);
@@ -73,13 +75,25 @@ static void sctp_packet_reset(struct sctp_packet *packet)
 void sctp_packet_config(struct sctp_packet *packet, __u32 vtag,
 			int ecn_capable)
 {
-	struct sctp_transport *tp = packet->transport;
-	struct sctp_association *asoc = tp->asoc;
+	//struct sctp_transport *tp = packet->transport;
+	//struct sctp_association *asoc = tp->asoc;
+	struct sctp_transport *tp;
+	struct sctp_association *asoc;
 	struct sctp_sock *sp = NULL;
 	struct sock *sk;
 
-	pr_debug("%s: packet:%p vtag:0x%x\n", __func__, packet, vtag);
+	ASCTP_LOG4("packet:%p vtag:0x%x\n", packet, vtag);
 	packet->vtag = vtag;
+
+	tp = packet->transport;
+	if (tp == NULL) {
+		ASCTP_LOG0("Transport is NULL for packet:%p vtag:0x%x\n", packet, vtag);
+	}
+
+	asoc = tp->asoc;
+	if (asoc == NULL) {
+		ASCTP_LOG0("Association is NULL for packet:%p vtag:0x%x\n", packet, vtag);
+	}
 
 	/* do the following jobs only once for a flush schedule */
 	if (!sctp_packet_empty(packet))
@@ -145,7 +159,7 @@ void sctp_packet_init(struct sctp_packet *packet,
 		      struct sctp_transport *transport,
 		      __u16 sport, __u16 dport)
 {
-	pr_debug("%s: packet:%p transport:%p\n", __func__, packet, transport);
+	ASCTP_LOG4("packet:%p transport:%p\n", packet, transport);
 
 	packet->transport = transport;
 	packet->source_port = sport;
@@ -162,7 +176,7 @@ void sctp_packet_free(struct sctp_packet *packet)
 {
 	struct sctp_chunk *chunk, *tmp;
 
-	pr_debug("%s: packet:%p\n", __func__, packet);
+	ASCTP_LOG4("packet:%p\n", packet);
 
 	list_for_each_entry_safe(chunk, tmp, &packet->chunk_list, list) {
 		list_del_init(&chunk->list);
@@ -183,8 +197,8 @@ enum sctp_xmit sctp_packet_transmit_chunk(struct sctp_packet *packet,
 {
 	enum sctp_xmit retval;
 
-	pr_debug("%s: packet:%p size:%zu chunk:%p size:%d\n", __func__,
-		 packet, packet->size, chunk, chunk->skb ? chunk->skb->len : -1);
+	ASCTP_LOG4("packet:%p size:%zu chunk:%p size:%d\n",
+		packet, packet->size, chunk, chunk->skb ? chunk->skb->len : -1);
 
 	switch ((retval = (sctp_packet_append_chunk(packet, chunk)))) {
 	case SCTP_XMIT_PMTU_FULL:
@@ -385,7 +399,7 @@ enum sctp_xmit sctp_packet_append_chunk(struct sctp_packet *packet,
 {
 	enum sctp_xmit retval = SCTP_XMIT_OK;
 
-	pr_debug("%s: packet:%p chunk:%p\n", __func__, packet, chunk);
+	ASCTP_LOG4("packet:%p chunk:%p\n", packet, chunk);
 
 	/* Data chunks are special.  Before seeing what else we can
 	 * bundle into this packet, check to see if we are allowed to
@@ -499,13 +513,13 @@ merge:
 
 			skb_put_data(nskb, chunk->skb->data, chunk->skb->len);
 
-			pr_debug("*** Chunk:%p[%s] %s 0x%x, length:%d, chunk->skb->len:%d, rtt_in_progress:%d\n",
-				 chunk,
-				 sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)),
-				 chunk->has_tsn ? "TSN" : "No TSN",
-				 chunk->has_tsn ? ntohl(chunk->subh.data_hdr->tsn) : 0,
-				 ntohs(chunk->chunk_hdr->length), chunk->skb->len,
-				 chunk->rtt_in_progress);
+			ASCTP_LOG4("*** Chunk:%p[%s] %s 0x%x, length:%d, chunk->skb->len:%d, rtt_in_progress:%d\n",
+				chunk,
+				sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)),
+				chunk->has_tsn ? "TSN" : "No TSN",
+				chunk->has_tsn ? ntohl(chunk->subh.data_hdr->tsn) : 0,
+				ntohs(chunk->chunk_hdr->length), chunk->skb->len,
+				chunk->rtt_in_progress);
 
 			pkt_size -= SCTP_PAD4(chunk->skb->len);
 
@@ -576,7 +590,7 @@ int sctp_packet_transmit(struct sctp_packet *packet, gfp_t gfp)
 	struct sctphdr *sh;
 	struct sock *sk;
 
-	pr_debug("%s: packet:%p\n", __func__, packet);
+	ASCTP_LOG4("packet:%p\n", packet);
 	if (list_empty(&packet->chunk_list))
 		return 0;
 	chunk = list_entry(packet->chunk_list.next, struct sctp_chunk, list);
@@ -623,7 +637,7 @@ int sctp_packet_transmit(struct sctp_packet *packet, gfp_t gfp)
 		kfree_skb(head);
 		goto out;
 	}
-	pr_debug("***sctp_transmit_packet*** skb->len:%d\n", head->len);
+	ASCTP_LOG4("***sctp_transmit_packet*** skb->len:%d\n", head->len);
 
 	/* start autoclose timer */
 	if (packet->has_data && sctp_state(asoc, ESTABLISHED) &&

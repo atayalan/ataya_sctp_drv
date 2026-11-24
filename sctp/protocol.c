@@ -45,6 +45,15 @@
 #include <net/inet_ecn.h>
 #include <net/udp_tunnel.h>
 
+#ifdef ATAYA_MIGRATION_DEF
+#include "ataya_migration.h"
+#endif
+
+#include "ataya_log.h"
+
+#define DRV_VERSION 	"0.0.3"
+#define ATAYA_VER_STR	"Ataya-v0.0.3"
+
 #define MAX_SCTP_PORT_HASH_ENTRIES (64 * 1024)
 
 /* Global data structures. */
@@ -446,8 +455,8 @@ static void sctp_v4_get_dst(struct sctp_transport *t, union sctp_addr *saddr,
 			fl4->fl4_sport = saddr->v4.sin_port;
 	}
 
-	pr_debug("%s: dst:%pI4, src:%pI4 - ", __func__, &fl4->daddr,
-		 &fl4->saddr);
+	ASCTP_LOG4("dst:%pI4, src:%pI4 - ", &fl4->daddr,
+		&fl4->saddr);
 
 	rt = ip_route_output_key(sock_net(sk), fl4);
 	if (!IS_ERR(rt)) {
@@ -536,11 +545,11 @@ out_unlock:
 	rcu_read_unlock();
 out:
 	if (dst) {
-		pr_debug("rt_dst:%pI4, rt_src:%pI4\n",
+		ASCTP_LOG4("rt_dst:%pI4, rt_src:%pI4\n",
 			 &fl->u.ip4.daddr, &fl->u.ip4.saddr);
 	} else {
 		t->dst = NULL;
-		pr_debug("no route\n");
+		ASCTP_LOG4("no route\n");
 	}
 }
 
@@ -636,9 +645,9 @@ static void sctp_addr_wq_timeout_handler(struct timer_list *t)
 	spin_lock_bh(&net->sctp.addr_wq_lock);
 
 	list_for_each_entry_safe(addrw, temp, &net->sctp.addr_waitq, list) {
-		pr_debug("%s: the first ent in wq:%p is addr:%pISc for cmd:%d at "
-			 "entry:%p\n", __func__, &net->sctp.addr_waitq, &addrw->a.sa,
-			 addrw->state, addrw);
+		ASCTP_LOG4("the first ent in wq:%p is addr:%pISc for cmd:%d at "
+			"entry:%p\n", &net->sctp.addr_waitq, &addrw->a.sa,
+			addrw->state, addrw);
 
 #if IS_ENABLED(CONFIG_IPV6)
 		/* Now we send an ASCONF for each association */
@@ -655,9 +664,8 @@ static void sctp_addr_wq_timeout_handler(struct timer_list *t)
 			    addrw->state == SCTP_ADDR_NEW) {
 				unsigned long timeo_val;
 
-				pr_debug("%s: this is on DAD, trying %d sec "
-					 "later\n", __func__,
-					 SCTP_ADDRESS_TICK_DELAY);
+				ASCTP_LOG4("this is on DAD, trying %d sec "
+					"later\n", SCTP_ADDRESS_TICK_DELAY);
 
 				timeo_val = jiffies;
 				timeo_val += msecs_to_jiffies(SCTP_ADDRESS_TICK_DELAY);
@@ -675,7 +683,7 @@ static void sctp_addr_wq_timeout_handler(struct timer_list *t)
 				continue;
 			bh_lock_sock(sk);
 			if (sctp_asconf_mgmt(sp, addrw) < 0)
-				pr_debug("%s: sctp_asconf_mgmt failed\n", __func__);
+				ASCTP_LOG4("sctp_asconf_mgmt failed\n");
 			bh_unlock_sock(sk);
 		}
 #if IS_ENABLED(CONFIG_IPV6)
@@ -742,9 +750,9 @@ void sctp_addr_wq_mgmt(struct net *net, struct sctp_sockaddr_entry *addr, int cm
 	addrw = sctp_addr_wq_lookup(net, addr);
 	if (addrw) {
 		if (addrw->state != cmd) {
-			pr_debug("%s: offsets existing entry for %d, addr:%pISc "
-				 "in wq:%p\n", __func__, addrw->state, &addrw->a.sa,
-				 &net->sctp.addr_waitq);
+			ASCTP_LOG4("offsets existing entry for %d, addr:%pISc "
+				"in wq:%p\n", addrw->state, &addrw->a.sa,
+				&net->sctp.addr_waitq);
 
 			list_del(&addrw->list);
 			kfree(addrw);
@@ -762,8 +770,8 @@ void sctp_addr_wq_mgmt(struct net *net, struct sctp_sockaddr_entry *addr, int cm
 	addrw->state = cmd;
 	list_add_tail(&addrw->list, &net->sctp.addr_waitq);
 
-	pr_debug("%s: add new entry for cmd:%d, addr:%pISc in wq:%p\n",
-		 __func__, addrw->state, &addrw->a.sa, &net->sctp.addr_waitq);
+	ASCTP_LOG4("add new entry for cmd:%d, addr:%pISc in wq:%p\n",
+		addrw->state, &addrw->a.sa, &net->sctp.addr_waitq);
 
 	if (!timer_pending(&net->sctp.addr_wq_timer)) {
 		timeo_val = jiffies;
@@ -1061,8 +1069,8 @@ static inline int sctp_v4_xmit(struct sk_buff *skb, struct sctp_transport *t)
 	__u8 dscp = READ_ONCE(inet->tos);
 	__be16 df = 0;
 
-	pr_debug("%s: skb:%p, len:%d, src:%pI4, dst:%pI4\n", __func__, skb,
-		 skb->len, &fl4->saddr, &fl4->daddr);
+	ASCTP_LOG4("skb:%p, len:%d, src:%pI4, dst:%pI4\n", skb,
+		skb->len, &fl4->saddr, &fl4->daddr);
 
 	if (t->dscp & SCTP_DSCP_SET_MASK)
 		dscp = t->dscp & SCTP_DSCP_VAL_MASK;
@@ -1399,6 +1407,10 @@ static int __net_init sctp_defaults_init(struct net *net)
 	/* Initialize maximum autoclose timeout. */
 	net->sctp.max_autoclose		= INT_MAX / HZ;
 
+	status = sctp_sysctl_net_register(net);
+	if (status)
+		goto err_sysctl_register;
+
 #ifdef CONFIG_NET_L3_MASTER_DEV
 	net->sctp.l3mdev_accept = 1;
 #endif
@@ -1436,6 +1448,8 @@ err_init_proc:
 	cleanup_sctp_mibs(net);
 #endif
 err_init_mibs:
+	sctp_sysctl_net_unregister(net);
+err_sysctl_register:
 	return status;
 }
 
@@ -1450,6 +1464,7 @@ static void __net_exit sctp_defaults_exit(struct net *net)
 	net->sctp.proc_net_sctp = NULL;
 #endif
 	cleanup_sctp_mibs(net);
+	sctp_sysctl_net_unregister(net);
 }
 
 static struct pernet_operations sctp_defaults_ops = {
@@ -1463,28 +1478,18 @@ static int __net_init sctp_ctrlsock_init(struct net *net)
 
 	/* Initialize the control inode/socket for handling OOTB packets.  */
 	status = sctp_ctl_sock_init(net);
-	if (status) {
+	if (status)
 		pr_err("Failed to initialize the SCTP control sock\n");
-		return status;
-	}
-
-	status = sctp_sysctl_net_register(net);
-	if (status) {
-		inet_ctl_sock_destroy(net->sctp.ctl_sock);
-		net->sctp.ctl_sock = NULL;
-	}
 
 	return status;
 }
 
 static void __net_exit sctp_ctrlsock_exit(struct net *net)
 {
-	sctp_sysctl_net_unregister(net);
 	sctp_udp_sock_stop(net);
 
 	/* Free the control endpoint.  */
 	inet_ctl_sock_destroy(net->sctp.ctl_sock);
-	net->sctp.ctl_sock = NULL;
 }
 
 static struct pernet_operations sctp_ctrlsock_ops = {
@@ -1504,6 +1509,8 @@ static __init int sctp_init(void)
 	int status;
 	int order;
 	int i;
+
+	printk("SCTP driver %s Initialization!!!\n", ATAYA_VER_STR);
 
 	sock_skb_cb_check_size(sizeof(struct sctp_ulpevent));
 
@@ -1665,6 +1672,9 @@ static __init int sctp_init(void)
 	if (sctp_offload_init() < 0)
 		pr_crit("%s: Cannot add SCTP protocol offload\n", __func__);
 
+#ifdef ATAYA_MIGRATION_DEF
+	ataya_sctp_init();
+#endif
 out:
 	return status;
 err_v6_add_protocol:
@@ -1745,7 +1755,8 @@ module_exit(sctp_exit);
 MODULE_ALIAS("net-pf-" __stringify(PF_INET) "-proto-132");
 MODULE_ALIAS("net-pf-" __stringify(PF_INET6) "-proto-132");
 MODULE_AUTHOR("Linux Kernel SCTP developers <linux-sctp@vger.kernel.org>");
-MODULE_DESCRIPTION("Support for the SCTP protocol (RFC2960)");
+MODULE_DESCRIPTION("Support for the SCTP protocol (RFC2960) - Ataya");
 module_param_named(no_checksums, sctp_checksum_disable, bool, 0644);
 MODULE_PARM_DESC(no_checksums, "Disable checksums computing and verification");
 MODULE_LICENSE("GPL");
+MODULE_VERSION(DRV_VERSION);
