@@ -28,6 +28,8 @@
 #include <net/sctp/sctp.h>
 #include <net/sctp/sm.h>
 
+// #include "ataya_log.h"
+
 /* Forward declarations for internal helpers.  */
 static struct sctp_ulpevent *sctp_ulpq_reasm(struct sctp_ulpq *ulpq,
 					      struct sctp_ulpevent *);
@@ -86,10 +88,15 @@ int sctp_ulpq_tail_data(struct sctp_ulpq *ulpq, struct sctp_chunk *chunk,
 	struct sctp_ulpevent *event;
 	int event_eor = 0;
 
+	// ASCTP_LOG4("chunk: %p ulpq: %p\n", ulpq, chunk);
+
 	/* Create an event from the incoming chunk. */
 	event = sctp_ulpevent_make_rcvmsg(chunk->asoc, chunk, gfp);
-	if (!event)
+	if (!event) {
+		// ASCTP_LOG4("Failed to make rcvmsg - chunk: %p ulpq: %p\n",
+		// 	ulpq, chunk);
 		return -ENOMEM;
+	}
 
 	event->ssn = ntohs(chunk->subh.data_hdr->ssn);
 	event->ppid = chunk->subh.data_hdr->ppid;

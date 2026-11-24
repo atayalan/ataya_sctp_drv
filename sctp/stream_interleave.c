@@ -21,6 +21,8 @@
 #include <net/sctp/ulpevent.h>
 #include <linux/sctp.h>
 
+#include "ataya_log.h"
+
 static struct sctp_chunk *sctp_make_idatafrag_empty(
 					const struct sctp_association *asoc,
 					const struct sctp_sndrcvinfo *sinfo,
@@ -823,9 +825,15 @@ static int sctp_ulpevent_idata(struct sctp_ulpq *ulpq,
 	struct sk_buff_head temp;
 	int event_eor = 0;
 
+	ASCTP_LOG4("chunk: %p ulpq: %p\n", chunk,
+		ulpq);
+
 	event = sctp_ulpevent_make_rcvmsg(chunk->asoc, chunk, gfp);
-	if (!event)
+	if (!event) {
+		ASCTP_LOG4("Failed to make rcvmsg for chunk: %p ulpq: %p\n",
+			chunk, ulpq);
 		return -ENOMEM;
+	}
 
 	event->mid = ntohl(chunk->subh.idata_hdr->mid);
 	if (event->msg_flags & SCTP_DATA_FIRST_FRAG)
@@ -1350,4 +1358,5 @@ void sctp_stream_interleave_init(struct sctp_stream *stream)
 	asoc = container_of(stream, struct sctp_association, stream);
 	stream->si = asoc->peer.intl_capable ? &sctp_stream_interleave_1
 					     : &sctp_stream_interleave_0;
+	ASCTP_LOG1("Peer intl_capable: %d\n", asoc->peer.intl_capable);
 }

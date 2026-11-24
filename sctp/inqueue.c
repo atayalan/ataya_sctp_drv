@@ -28,6 +28,8 @@
 #include <linux/interrupt.h>
 #include <linux/slab.h>
 
+#include "ataya_log.h"
+
 /* Initialize an SCTP inqueue.  */
 void sctp_inq_init(struct sctp_inq *queue)
 {
@@ -229,7 +231,7 @@ new_skb:
 		chunk->end_of_packet = 1;
 	}
 
-	pr_debug("+++sctp_inq_pop+++ chunk:%p[%s], length:%d, skb->len:%d\n",
+	ASCTP_LOG4("+++sctp_inq_pop+++ chunk:%p[%s], length:%d, skb->len:%d\n",
 		 chunk, sctp_cname(SCTP_ST_CHUNK(chunk->chunk_hdr->type)),
 		 ntohs(chunk->chunk_hdr->length), chunk->skb->len);
 

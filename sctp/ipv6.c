@@ -59,6 +59,8 @@
 
 #include <linux/uaccess.h>
 
+#include "ataya_log.h"
+
 static inline int sctp_v6_addr_match_len(union sctp_addr *s1,
 					 union sctp_addr *s2);
 static void sctp_v6_to_addr(union sctp_addr *addr, struct in6_addr *saddr,
@@ -226,8 +228,8 @@ static int sctp_v6_xmit(struct sk_buff *skb, struct sctp_transport *t)
 	__u8 tclass = np->tclass;
 	__be32 label;
 
-	pr_debug("%s: skb:%p, len:%d, src:%pI6 dst:%pI6\n", __func__, skb,
-		 skb->len, &fl6->saddr, &fl6->daddr);
+	ASCTP_LOG4("skb:%p, len:%d, src:%pI6 dst:%pI6\n", skb,
+		skb->len, &fl6->saddr, &fl6->daddr);
 
 	if (t->dscp & SCTP_DSCP_SET_MASK)
 		tclass = t->dscp & SCTP_DSCP_VAL_MASK;
@@ -309,7 +311,7 @@ static void sctp_v6_get_dst(struct sctp_transport *t, union sctp_addr *saddr,
 		fl6_sock_release(flowlabel);
 	}
 
-	pr_debug("%s: dst=%pI6 ", __func__, &fl6->daddr);
+	ASCTP_LOG4("dst=%pI6 ", &fl6->daddr);
 
 	if (asoc)
 		fl6->fl6_sport = htons(asoc->base.bind_addr.port);
@@ -319,7 +321,7 @@ static void sctp_v6_get_dst(struct sctp_transport *t, union sctp_addr *saddr,
 		if (!fl6->fl6_sport)
 			fl6->fl6_sport = saddr->v6.sin6_port;
 
-		pr_debug("src=%pI6 - ", &fl6->saddr);
+		ASCTP_LOG4("src=%pI6 - ", &fl6->saddr);
 	}
 
 	rcu_read_lock();
@@ -420,12 +422,12 @@ out:
 
 		rt = dst_rt6_info(dst);
 		t->dst_cookie = rt6_get_cookie(rt);
-		pr_debug("rt6_dst:%pI6/%d rt6_src:%pI6\n",
+		ASCTP_LOG4("rt6_dst:%pI6/%d rt6_src:%pI6\n",
 			 &rt->rt6i_dst.addr, rt->rt6i_dst.plen,
 			 &fl->u.ip6.saddr);
 	} else {
 		t->dst = NULL;
-		pr_debug("no route\n");
+		ASCTP_LOG4("no route\n");
 	}
 }
 
@@ -448,7 +450,7 @@ static void sctp_v6_get_saddr(struct sctp_sock *sk,
 	struct flowi6 *fl6 = &fl->u.ip6;
 	union sctp_addr *saddr = &t->saddr;
 
-	pr_debug("%s: asoc:%p dst:%p\n", __func__, t->asoc, t->dst);
+	ASCTP_LOG4("asoc:%p dst:%p\n", t->asoc, t->dst);
 
 	if (t->dst) {
 		saddr->v6.sin6_family = AF_INET6;
