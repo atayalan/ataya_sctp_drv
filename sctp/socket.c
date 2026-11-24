@@ -68,12 +68,21 @@
 #include <net/sctp/sm.h>
 #include <net/sctp/stream_sched.h>
 
+#ifdef ATAYA_MIGRATION_DEF
+#include "ataya_migration.h"
+#endif
+
+#include "ataya_log.h"
+
 /* Forward declarations for internal helper functions. */
+// #ifdef ATAYA_SUPPORT_VER_5_15_0_134
 static bool sctp_writeable(const struct sock *sk);
+// #else
+// static bool sctp_writeable(struct sock *sk);
+// #endif
 static void sctp_wfree(struct sk_buff *skb);
-static int sctp_wait_for_sndbuf(struct sctp_association *asoc,
-				struct sctp_transport *transport,
-				long *timeo_p, size_t msg_len);
+static int sctp_wait_for_sndbuf(struct sctp_association *asoc, long *timeo_p,
+				size_t msg_len);
 static int sctp_wait_for_packet(struct sock *sk, int *err, long *timeo_p);
 static int sctp_wait_for_connect(struct sctp_association *, long *timeo_p);
 static int sctp_wait_for_accept(struct sock *sk, long timeo);
@@ -141,7 +150,11 @@ static inline void sctp_set_owner_w(struct sctp_chunk *chunk)
 
 	refcount_add(sizeof(struct sctp_chunk), &sk->sk_wmem_alloc);
 	asoc->sndbuf_used += chunk->skb->truesize + sizeof(struct sctp_chunk);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	sk_wmem_queued_add(sk, chunk->skb->truesize + sizeof(struct sctp_chunk));
+#else
+	sk->sk_wmem_queued += chunk->skb->truesize + sizeof(struct sctp_chunk);
+#endif
 	sk_mem_charge(sk, chunk->skb->truesize);
 }
 
@@ -312,8 +325,8 @@ static int sctp_bind(struct sock *sk, struct sockaddr *addr, int addr_len)
 
 	lock_sock(sk);
 
-	pr_debug("%s: sk:%p, addr:%p, addr_len:%d\n", __func__, sk,
-		 addr, addr_len);
+	ASCTP_LOG4("sk:%p, addr:%p, addr_len:%d\n", sk,
+		addr, addr_len);
 
 	/* Disallow binding twice. */
 	if (!sctp_sk(sk)->ep->base.bind_addr.port)
@@ -386,15 +399,15 @@ static int sctp_do_bind(struct sock *sk, union sctp_addr *addr, int len)
 	/* Common sockaddr verification. */
 	af = sctp_sockaddr_af(sp, addr, len);
 	if (!af) {
-		pr_debug("%s: sk:%p, newaddr:%p, len:%d EINVAL\n",
-			 __func__, sk, addr, len);
+		ASCTP_LOG4("sk:%p, newaddr:%p, len:%d EINVAL\n",
+			sk, addr, len);
 		return -EINVAL;
 	}
 
 	snum = ntohs(addr->v4.sin_port);
 
-	pr_debug("%s: sk:%p, new addr:%pISc, port:%d, new port:%d, len:%d\n",
-		 __func__, sk, &addr->sa, bp->port, snum, len);
+	ASCTP_LOG4("sk:%p, new addr:%pISc, port:%d, new port:%d, len:%d\n",
+		sk, &addr->sa, bp->port, snum, len);
 
 	/* PF specific bind() address verification. */
 	if (!sp->pf->bind_verify(sp, addr))
@@ -408,8 +421,8 @@ static int sctp_do_bind(struct sock *sk, union sctp_addr *addr, int len)
 		if (!snum)
 			snum = bp->port;
 		else if (snum != bp->port) {
-			pr_debug("%s: new port %d doesn't match existing port "
-				 "%d\n", __func__, snum, bp->port);
+			ASCTP_LOG4("new port %d doesn't match existing port "
+				"%d\n", snum, bp->port);
 			return -EINVAL;
 		}
 	}
@@ -443,7 +456,6 @@ static int sctp_do_bind(struct sock *sk, union sctp_addr *addr, int len)
 	 */
 	ret = sctp_add_bind_addr(bp, addr, af->sockaddr_len,
 				 SCTP_ADDR_SRC, GFP_ATOMIC);
-
 	if (ret) {
 		sctp_put_port(sk);
 		return ret;
@@ -510,8 +522,8 @@ static int sctp_bindx_add(struct sock *sk, struct sockaddr *addrs, int addrcnt)
 	struct sockaddr *sa_addr;
 	struct sctp_af *af;
 
-	pr_debug("%s: sk:%p, addrs:%p, addrcnt:%d\n", __func__, sk,
-		 addrs, addrcnt);
+	ASCTP_LOG4("sk:%p, addrs:%p, addrcnt:%d\n", sk,
+		addrs, addrcnt);
 
 	addr_buf = addrs;
 	for (cnt = 0; cnt < addrcnt; cnt++) {
@@ -576,8 +588,8 @@ static int sctp_send_asconf_add_ip(struct sock		*sk,
 	if (!ep->asconf_enable)
 		return retval;
 
-	pr_debug("%s: sk:%p, addrs:%p, addrcnt:%d\n",
-		 __func__, sk, addrs, addrcnt);
+	ASCTP_LOG4("sk:%p, addrs:%p, addrcnt:%d\n",
+		sk, addrs, addrcnt);
 
 	list_for_each_entry(asoc, &ep->asocs, asocs) {
 		if (!asoc->peer.asconf_capable)
@@ -686,8 +698,8 @@ static int sctp_bindx_rem(struct sock *sk, struct sockaddr *addrs, int addrcnt)
 	union sctp_addr *sa_addr;
 	struct sctp_af *af;
 
-	pr_debug("%s: sk:%p, addrs:%p, addrcnt:%d\n",
-		 __func__, sk, addrs, addrcnt);
+	ASCTP_LOG4("sk:%p, addrs:%p, addrcnt:%d\n",
+		sk, addrs, addrcnt);
 
 	addr_buf = addrs;
 	for (cnt = 0; cnt < addrcnt; cnt++) {
@@ -779,8 +791,8 @@ static int sctp_send_asconf_del_ip(struct sock		*sk,
 	if (!ep->asconf_enable)
 		return retval;
 
-	pr_debug("%s: sk:%p, addrs:%p, addrcnt:%d\n",
-		 __func__, sk, addrs, addrcnt);
+	ASCTP_LOG4("sk:%p, addrs:%p, addrcnt:%d\n",
+		sk, addrs, addrcnt);
 
 	list_for_each_entry(asoc, &ep->asocs, asocs) {
 
@@ -848,9 +860,9 @@ static int sctp_send_asconf_del_ip(struct sock		*sk,
 				asoc->asconf_addr_del_pending->v6.sin6_addr = sin6->sin6_addr;
 			}
 
-			pr_debug("%s: keep the last address asoc:%p %pISc at %p\n",
-				 __func__, asoc, &asoc->asconf_addr_del_pending->sa,
-				 asoc->asconf_addr_del_pending);
+			ASCTP_LOG4("keep the last address asoc:%p %pISc at %p\n",
+				asoc, &asoc->asconf_addr_del_pending->sa,
+				asoc->asconf_addr_del_pending);
 
 			asoc->src_out_of_asoc_ok = 1;
 			stored = 1;
@@ -1006,8 +1018,8 @@ static int sctp_setsockopt_bindx(struct sock *sk, struct sockaddr *addrs,
 	void *addr_buf = addrs;
 	struct sctp_af *af;
 
-	pr_debug("%s: sk:%p addrs:%p addrs_size:%d opt:%d\n",
-		 __func__, sk, addr_buf, addrs_size, op);
+	ASCTP_LOG4("sk:%p addrs:%p addrs_size:%d opt:%d\n",
+		sk, addr_buf, addrs_size, op);
 
 	if (unlikely(addrs_size <= 0))
 		return -EINVAL;
@@ -1247,8 +1259,8 @@ static int __sctp_connect(struct sock *sk, struct sockaddr *kaddrs,
 	return sctp_wait_for_connect(asoc, &timeo);
 
 out_free:
-	pr_debug("%s: took out_free path with asoc:%p kaddrs:%p err:%d\n",
-		 __func__, asoc, kaddrs, err);
+	ASCTP_LOG4("took out_free path with asoc:%p kaddrs:%p err:%d\n",
+		asoc, kaddrs, err);
 	sctp_association_free(asoc);
 	return err;
 }
@@ -1313,8 +1325,8 @@ static int __sctp_setsockopt_connectx(struct sock *sk, struct sockaddr *kaddrs,
 {
 	int err = 0, flags = 0;
 
-	pr_debug("%s: sk:%p addrs:%p addrs_size:%d\n",
-		 __func__, sk, kaddrs, addrs_size);
+	ASCTP_LOG4("sk:%p addrs:%p addrs_size:%d\n",
+		sk, kaddrs, addrs_size);
 
 	/* make sure the 1st addr's sa_family is accessible later */
 	if (unlikely(addrs_size < sizeof(sa_family_t)))
@@ -1488,7 +1500,7 @@ static void sctp_close(struct sock *sk, long timeout)
 	struct list_head *pos, *temp;
 	unsigned int data_was_unread;
 
-	pr_debug("%s: sk:%p, timeout:%ld\n", __func__, sk, timeout);
+	ASCTP_LOG4("sk:%p, timeout:%ld\n", sk, timeout);
 
 	lock_sock_nested(sk, SINGLE_DEPTH_NESTING);
 	sk->sk_shutdown = SHUTDOWN_MASK;
@@ -1551,8 +1563,11 @@ static void sctp_close(struct sock *sk, long timeout)
 
 	bh_unlock_sock(sk);
 	spin_unlock_bh(&net->sctp.addr_wq_lock);
-
+#ifdef ATAYA_MIGRATION_DEF
+	ataya_sctp_listener_remove(sk);
+#endif
 	sock_put(sk);
+	SCTP_DBG_OBJCNT_DEC(sock);
 }
 
 /* Handle EPIPE error. */
@@ -1607,7 +1622,7 @@ static int sctp_sendmsg_parse(struct sock *sk, struct sctp_cmsgs *cmsgs,
 	memset(cmsgs, 0, sizeof(*cmsgs));
 	err = sctp_msghdr_parse(msg, cmsgs);
 	if (err) {
-		pr_debug("%s: msghdr parse err:%x\n", __func__, err);
+		ASCTP_LOG4("msghdr parse err:%x\n", err);
 		return err;
 	}
 
@@ -1762,7 +1777,7 @@ static int sctp_sendmsg_check_sflags(struct sctp_association *asoc,
 		return 0;
 
 	if (sflags & SCTP_EOF) {
-		pr_debug("%s: shutting down association:%p\n", __func__, asoc);
+		ASCTP_LOG4("shutting down association:%p\n", asoc);
 		sctp_primitive_SHUTDOWN(net, asoc, NULL);
 
 		return 0;
@@ -1775,7 +1790,7 @@ static int sctp_sendmsg_check_sflags(struct sctp_association *asoc,
 		if (!chunk)
 			return -ENOMEM;
 
-		pr_debug("%s: aborting association:%p\n", __func__, asoc);
+		ASCTP_LOG4("aborting association:%p\n", asoc);
 		sctp_primitive_ABORT(net, asoc, chunk);
 		iov_iter_revert(&msg->msg_iter, msg_len);
 
@@ -1783,18 +1798,6 @@ static int sctp_sendmsg_check_sflags(struct sctp_association *asoc,
 	}
 
 	return 1;
-}
-
-static int sctp_sendmsg_check_stream(struct sctp_association *asoc,
-				     struct sctp_sndrcvinfo *sinfo)
-{
-	if (unlikely(sinfo->sinfo_stream >= asoc->stream.outcnt))
-		return -EINVAL;
-
-	if (unlikely(!SCTP_SO(&asoc->stream, sinfo->sinfo_stream)->ext))
-		return sctp_stream_init_ext(&asoc->stream, sinfo->sinfo_stream);
-
-	return 0;
 }
 
 static int sctp_sendmsg_to_asoc(struct sctp_association *asoc,
@@ -1811,9 +1814,16 @@ static int sctp_sendmsg_to_asoc(struct sctp_association *asoc,
 	long timeo;
 	int err;
 
-	err = sctp_sendmsg_check_stream(asoc, sinfo);
-	if (err)
+	if (sinfo->sinfo_stream >= asoc->stream.outcnt) {
+		err = -EINVAL;
 		goto err;
+	}
+
+	if (unlikely(!SCTP_SO(&asoc->stream, sinfo->sinfo_stream)->ext)) {
+		err = sctp_stream_init_ext(&asoc->stream, sinfo->sinfo_stream);
+		if (err)
+			goto err;
+	}
 
 	if (sp->disable_fragments && msg_len > asoc->frag_point) {
 		err = -EMSGSIZE;
@@ -1831,12 +1841,13 @@ static int sctp_sendmsg_to_asoc(struct sctp_association *asoc,
 
 	if (sctp_wspace(asoc) <= 0 || !sk_wmem_schedule(sk, msg_len)) {
 		timeo = sock_sndtimeo(sk, msg->msg_flags & MSG_DONTWAIT);
-		err = sctp_wait_for_sndbuf(asoc, transport, &timeo, msg_len);
+		err = sctp_wait_for_sndbuf(asoc, &timeo, msg_len);
 		if (err)
 			goto err;
-		err = sctp_sendmsg_check_stream(asoc, sinfo);
-		if (err)
+		if (unlikely(sinfo->sinfo_stream >= asoc->stream.outcnt)) {
+			err = -EINVAL;
 			goto err;
+		}
 	}
 
 	if (sctp_state(asoc, CLOSED)) {
@@ -1851,8 +1862,7 @@ static int sctp_sendmsg_to_asoc(struct sctp_association *asoc,
 				err = -ESRCH;
 				goto err;
 			}
-			err = sctp_sendmsg_check_stream(asoc, sinfo);
-			if (err) {
+			if (sinfo->sinfo_stream >= asoc->stream.outcnt) {
 				err = -ESRCH;
 				goto err;
 			}
@@ -1860,7 +1870,7 @@ static int sctp_sendmsg_to_asoc(struct sctp_association *asoc,
 			wait_connect = true;
 		}
 
-		pr_debug("%s: we associated primitively\n", __func__);
+		ASCTP_LOG4("we associated primitively\n");
 	}
 
 	datamsg = sctp_datamsg_from_user(asoc, sinfo, &msg->msg_iter);
@@ -1883,7 +1893,7 @@ static int sctp_sendmsg_to_asoc(struct sctp_association *asoc,
 		goto err;
 	}
 
-	pr_debug("%s: we sent primitively\n", __func__);
+	ASCTP_LOG4("we sent primitively\n");
 
 	sctp_datamsg_put(datamsg);
 
@@ -1994,15 +2004,6 @@ static int sctp_sendmsg(struct sock *sk, struct msghdr *msg, size_t msg_len)
 				goto out_unlock;
 
 			iov_iter_revert(&msg->msg_iter, err);
-
-			/* sctp_sendmsg_to_asoc() may have released the socket
-			 * lock (sctp_wait_for_sndbuf), during which other
-			 * associations on ep->asocs could have been peeled
-			 * off or freed.  @asoc itself is revalidated by the
-			 * base.dead and base.sk checks in sctp_wait_for_sndbuf,
-			 * so re-derive the cached cursor from it.
-			 */
-			tmp = list_next_entry(asoc, asocs);
 		}
 
 		goto out_unlock;
@@ -2113,8 +2114,8 @@ static int sctp_recvmsg(struct sock *sk, struct msghdr *msg, size_t len,
 	int err = 0;
 	int skb_len;
 
-	pr_debug("%s: sk:%p, msghdr:%p, len:%zd, flags:0x%x, addr_len:%p)\n",
-		 __func__, sk, msg, len, flags, addr_len);
+	// ASCTP_LOG4("sk:%p, msghdr:%p, len:%zd, flags:0x%x, addr_len:%p)\n",
+	// 	 sk, msg, len, flags, addr_len);
 
 	if (unlikely(flags & MSG_ERRQUEUE))
 		return inet_recv_error(sk, msg, len, addr_len);
@@ -2474,7 +2475,9 @@ static int sctp_apply_peer_addr_params(struct sctp_paddrparams *params,
 			if (trans) {
 				trans->hbinterval =
 				    msecs_to_jiffies(params->spp_hbinterval);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 				sctp_transport_reset_hb_timer(trans);
+#endif
 			} else if (asoc) {
 				asoc->hbinterval =
 				    msecs_to_jiffies(params->spp_hbinterval);
@@ -3381,7 +3384,7 @@ static int sctp_setsockopt_peer_primary_addr(struct sock *sk,
 
 	err = sctp_send_asconf(asoc, chunk);
 
-	pr_debug("%s: we set peer primary addr primitively\n", __func__);
+	ASCTP_LOG4("we set peer primary addr primitively\n");
 
 	return err;
 }
@@ -4590,7 +4593,7 @@ static int sctp_setsockopt(struct sock *sk, int level, int optname,
 	void *kopt = NULL;
 	int retval = 0;
 
-	pr_debug("%s: sk:%p, optname:%d\n", __func__, sk, optname);
+	ASCTP_LOG4("sk:%p, optname:%d\n", sk, optname);
 
 	/* I can hardly begin to describe how wrong this is.  This is
 	 * so broken as to be worse than useless.  The API draft
@@ -4827,8 +4830,8 @@ static int sctp_connect(struct sock *sk, struct sockaddr *addr,
 	int err = -EINVAL;
 
 	lock_sock(sk);
-	pr_debug("%s: sk:%p, sockaddr:%p, addr_len:%d\n", __func__, sk,
-		 addr, addr_len);
+	ASCTP_LOG4("sk:%p, sockaddr:%p, addr_len:%d\n", sk,
+		addr, addr_len);
 
 	/* Validate addr_len before calling common connect/connectx routine. */
 	af = sctp_get_af_specific(addr->sa_family);
@@ -4968,7 +4971,7 @@ static int sctp_init_sock(struct sock *sk)
 	struct net *net = sock_net(sk);
 	struct sctp_sock *sp;
 
-	pr_debug("%s: sk:%p\n", __func__, sk);
+	ASCTP_LOG4("sk:%p\n", sk);
 
 	sp = sctp_sk(sk);
 
@@ -5096,9 +5099,16 @@ static int sctp_init_sock(struct sock *sk)
 
 	SCTP_DBG_OBJCNT_INC(sock);
 
+#ifndef ATAYA_SUPPORT_VER_5_15_0_134
+	local_bh_disable();
+#endif
+
 	sk_sockets_allocated_inc(sk);
 	sock_prot_inuse_add(net, sk->sk_prot, 1);
 
+#ifndef ATAYA_SUPPORT_VER_5_15_0_134
+	local_bh_enable();
+#endif
 	return 0;
 }
 
@@ -5109,7 +5119,7 @@ static void sctp_destroy_sock(struct sock *sk)
 {
 	struct sctp_sock *sp;
 
-	pr_debug("%s: sk:%p\n", __func__, sk);
+	ASCTP_LOG4("sk:%p\n", sk);
 
 	/* Release our hold on the endpoint. */
 	sp = sctp_sk(sk);
@@ -5123,12 +5133,15 @@ static void sctp_destroy_sock(struct sock *sk)
 		sp->do_auto_asconf = 0;
 		list_del(&sp->auto_asconf_list);
 	}
-
 	sctp_endpoint_free(sp->ep);
-
+#ifndef ATAYA_SUPPORT_VER_5_15_0_134
+	local_bh_disable();
+#endif
 	sk_sockets_allocated_dec(sk);
 	sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
-	SCTP_DBG_OBJCNT_DEC(sock);
+#ifndef ATAYA_SUPPORT_VER_5_15_0_134
+	local_bh_enable();
+#endif
 }
 
 /* Triggered when there are no references on the socket anymore */
@@ -5499,9 +5512,9 @@ static int sctp_getsockopt_sctp_status(struct sock *sk, int len,
 		goto out;
 	}
 
-	pr_debug("%s: len:%d, state:%d, rwnd:%d, assoc_id:%d\n",
-		 __func__, len, status.sstat_state, status.sstat_rwnd,
-		 status.sstat_assoc_id);
+	ASCTP_LOG4("len:%d, state:%d, rwnd:%d, assoc_id:%d\n",
+		len, status.sstat_state, status.sstat_rwnd,
+		status.sstat_assoc_id);
 
 	if (copy_to_user(optval, &status, len)) {
 		retval = -EFAULT;
@@ -5731,8 +5744,8 @@ static int sctp_getsockopt_peeloff_common(struct sock *sk, sctp_peeloff_arg_t *p
 		return retval;
 	}
 
-	pr_debug("%s: sk:%p, newsk:%p, sd:%d\n", __func__, sk, newsock->sk,
-		 retval);
+	ASCTP_LOG4("sk:%p, newsk:%p, sd:%d\n", sk, newsock->sk,
+		retval);
 
 	peeloff->sd = retval;
 
@@ -5969,7 +5982,7 @@ static int sctp_getsockopt_peer_addr_params(struct sock *sk, int len,
 		trans = sctp_addr_id2transport(sk, &params.spp_address,
 					       params.spp_assoc_id);
 		if (!trans) {
-			pr_debug("%s: failed no transport\n", __func__);
+			ASCTP_LOG4("failed no transport\n");
 			return -EINVAL;
 		}
 	}
@@ -5981,7 +5994,7 @@ static int sctp_getsockopt_peer_addr_params(struct sock *sk, int len,
 	asoc = sctp_id2assoc(sk, params.spp_assoc_id);
 	if (!asoc && params.spp_assoc_id != SCTP_FUTURE_ASSOC &&
 	    sctp_style(sk, UDP)) {
-		pr_debug("%s: failed no association\n", __func__);
+		ASCTP_LOG4("failed no association\n");
 		return -EINVAL;
 	}
 
@@ -7154,7 +7167,9 @@ static int sctp_getsockopt_assoc_ids(struct sock *sk, int len,
 	struct sctp_sock *sp = sctp_sk(sk);
 	struct sctp_association *asoc;
 	struct sctp_assoc_ids *ids;
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	size_t ids_size;
+#endif
 	u32 num = 0;
 
 	if (sctp_style(sk, TCP))
@@ -7167,11 +7182,19 @@ static int sctp_getsockopt_assoc_ids(struct sock *sk, int len,
 		num++;
 	}
 
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	ids_size = struct_size(ids, gaids_assoc_id, num);
 	if (len < ids_size)
+#else
+	if (len < sizeof(struct sctp_assoc_ids) + sizeof(sctp_assoc_t) * num)
+#endif
 		return -EINVAL;
 
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	len = ids_size;
+#else
+	len = sizeof(struct sctp_assoc_ids) + sizeof(sctp_assoc_t) * num;
+#endif
 	ids = kmalloc(len, GFP_USER | __GFP_NOWARN);
 	if (unlikely(!ids))
 		return -ENOMEM;
@@ -7307,7 +7330,7 @@ static int sctp_getsockopt_assoc_stats(struct sock *sk, int len,
 	if (put_user(len, optlen))
 		return -EFAULT;
 
-	pr_debug("%s: len:%d, assoc_id:%d\n", __func__, len, sas.sas_assoc_id);
+	ASCTP_LOG4("len:%d, assoc_id:%d\n", len, sas.sas_assoc_id);
 
 	if (copy_to_user(optval, &sas, len))
 		return -EFAULT;
@@ -7532,7 +7555,11 @@ static int sctp_getsockopt_pr_streamstatus(struct sock *sk, int len,
 		/* Not allocated yet, means all stats are 0 */
 		params.sprstat_abandoned_unsent = 0;
 		params.sprstat_abandoned_sent = 0;
-	} else if (policy == SCTP_PR_SCTP_ALL) {
+		retval = 0;
+		goto out;
+	}
+
+	if (policy == SCTP_PR_SCTP_ALL) {
 		params.sprstat_abandoned_unsent = 0;
 		params.sprstat_abandoned_sent = 0;
 		for (policy = 0; policy <= SCTP_PR_INDEX(MAX); policy++) {
@@ -7990,7 +8017,7 @@ static int sctp_getsockopt_encap_port(struct sock *sk, int len,
 		t = sctp_addr_id2transport(sk, &encap.sue_address,
 					   encap.sue_assoc_id);
 		if (!t) {
-			pr_debug("%s: failed no transport\n", __func__);
+			ASCTP_LOG4("failed no transport\n");
 			return -EINVAL;
 		}
 
@@ -8005,7 +8032,7 @@ static int sctp_getsockopt_encap_port(struct sock *sk, int len,
 	asoc = sctp_id2assoc(sk, encap.sue_assoc_id);
 	if (!asoc && encap.sue_assoc_id != SCTP_FUTURE_ASSOC &&
 	    sctp_style(sk, UDP)) {
-		pr_debug("%s: failed no association\n", __func__);
+		ASCTP_LOG4("failed no association\n");
 		return -EINVAL;
 	}
 
@@ -8050,7 +8077,7 @@ static int sctp_getsockopt_probe_interval(struct sock *sk, int len,
 		t = sctp_addr_id2transport(sk, &params.spi_address,
 					   params.spi_assoc_id);
 		if (!t) {
-			pr_debug("%s: failed no transport\n", __func__);
+			ASCTP_LOG4("failed no transport\n");
 			return -EINVAL;
 		}
 
@@ -8065,7 +8092,7 @@ static int sctp_getsockopt_probe_interval(struct sock *sk, int len,
 	asoc = sctp_id2assoc(sk, params.spi_assoc_id);
 	if (!asoc && params.spi_assoc_id != SCTP_FUTURE_ASSOC &&
 	    sctp_style(sk, UDP)) {
-		pr_debug("%s: failed no association\n", __func__);
+		ASCTP_LOG4("failed no association\n");
 		return -EINVAL;
 	}
 
@@ -8093,7 +8120,7 @@ static int sctp_getsockopt(struct sock *sk, int level, int optname,
 	int retval = 0;
 	int len;
 
-	pr_debug("%s: sk:%p, optname:%d\n", __func__, sk, optname);
+	ASCTP_LOG4("sk:%p, optname:%d\n", sk, optname);
 
 	/* I can hardly begin to describe how wrong this is.  This is
 	 * so broken as to be worse than useless.  The API draft
@@ -8377,7 +8404,7 @@ static int sctp_get_port_local(struct sock *sk, union sctp_addr *addr)
 
 	snum = ntohs(addr->v4.sin_port);
 
-	pr_debug("%s: begins, snum:%d\n", __func__, snum);
+	ASCTP_LOG4("begins, snum:%d\n", snum);
 
 	if (snum == 0) {
 		/* Search for an available port. */
@@ -8442,7 +8469,7 @@ pp_found:
 		 */
 		struct sock *sk2;
 
-		pr_debug("%s: found a possible match\n", __func__);
+		ASCTP_LOG4("found a possible match\n");
 
 		if ((pp->fastreuse && reuse &&
 		     sk->sk_state != SCTP_SS_LISTENING) ||
@@ -8481,7 +8508,7 @@ pp_found:
 			}
 		}
 
-		pr_debug("%s: found a match\n", __func__);
+		ASCTP_LOG4("found a match\n");
 	}
 pp_not_found:
 	/* If there was a hash table miss, create a new port.  */
@@ -8557,7 +8584,9 @@ static int sctp_listen_start(struct sock *sk, int backlog)
 	struct sctp_endpoint *ep = sp->ep;
 	struct crypto_shash *tfm = NULL;
 	char alg[32];
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	int err;
+#endif
 
 	/* Allocate HMAC for generating cookie. */
 	if (!sp->hmac && sp->sctp_hmac_alg) {
@@ -8584,26 +8613,40 @@ static int sctp_listen_start(struct sock *sk, int backlog)
 	 */
 	inet_sk_set_state(sk, SCTP_SS_LISTENING);
 	if (!ep->base.bind_addr.port) {
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 		if (sctp_autobind(sk)) {
 			err = -EAGAIN;
 			goto err;
 		}
+#else
+		if (sctp_autobind(sk))
+			return -EAGAIN;
+#endif
 	} else {
 		if (sctp_get_port(sk, inet_sk(sk)->inet_num)) {
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 			err = -EADDRINUSE;
 			goto err;
+#else
+			inet_sk_set_state(sk, SCTP_SS_CLOSED);
+			return -EADDRINUSE;	
+#endif
 		}
 	}
 
 	WRITE_ONCE(sk->sk_max_ack_backlog, backlog);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	err = sctp_hash_endpoint(ep);
 	if (err)
 		goto err;
-
+	
 	return 0;
 err:
 	inet_sk_set_state(sk, SCTP_SS_CLOSED);
 	return err;
+#else
+	return sctp_hash_endpoint(ep);
+#endif
 }
 
 /*
@@ -8625,6 +8668,9 @@ int sctp_inet_listen(struct socket *sock, int backlog)
 	struct sock *sk = sock->sk;
 	struct sctp_endpoint *ep = sctp_sk(sk)->ep;
 	int err = -EINVAL;
+
+	ASCTP_LOG4("socket:%p sk:%p ep: %p\n", sock,
+		sk, ep);
 
 	if (unlikely(backlog < 0))
 		return err;
@@ -8663,6 +8709,9 @@ int sctp_inet_listen(struct socket *sock, int backlog)
 			goto out;
 	}
 
+#ifdef ATAYA_MIGRATION_DEF
+	ataya_sctp_listener_add(sock);
+#endif
 	err = 0;
 out:
 	release_sock(sk);
@@ -9063,8 +9112,8 @@ struct sk_buff *sctp_skb_recv_datagram(struct sock *sk, int flags, int *err)
 
 	timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
 
-	pr_debug("%s: timeo:%ld, max:%ld\n", __func__, timeo,
-		 MAX_SCHEDULE_TIMEOUT);
+	// ASCTP_LOG4("timeo:%ld, max:%ld\n", timeo,
+	// 	 MAX_SCHEDULE_TIMEOUT);
 
 	do {
 		/* Again only user level code calls this function,
@@ -9125,8 +9174,7 @@ static void __sctp_write_space(struct sctp_association *asoc)
 		wq = rcu_dereference(sk->sk_wq);
 		if (wq) {
 			if (waitqueue_active(&wq->wait))
-				wake_up_interruptible_poll(&wq->wait, EPOLLOUT |
-						EPOLLWRNORM | EPOLLWRBAND);
+				wake_up_interruptible(&wq->wait);
 
 			/* Note that we try to include the Async I/O support
 			 * here by modeling from the current TCP/UDP code.
@@ -9190,7 +9238,11 @@ static void sctp_wfree(struct sk_buff *skb)
 	struct sock *sk = asoc->base.sk;
 
 	sk_mem_uncharge(sk, skb->truesize);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	sk_wmem_queued_add(sk, -(skb->truesize + sizeof(struct sctp_chunk)));
+#else
+	sk->sk_wmem_queued -= skb->truesize + sizeof(struct sctp_chunk);
+#endif
 	asoc->sndbuf_used -= skb->truesize + sizeof(struct sctp_chunk);
 	WARN_ON(refcount_sub_and_test(sizeof(struct sctp_chunk),
 				      &sk->sk_wmem_alloc));
@@ -9241,21 +9293,18 @@ void sctp_sock_rfree(struct sk_buff *skb)
 
 
 /* Helper function to wait for space in the sndbuf.  */
-static int sctp_wait_for_sndbuf(struct sctp_association *asoc,
-				struct sctp_transport *transport,
-				long *timeo_p, size_t msg_len)
+static int sctp_wait_for_sndbuf(struct sctp_association *asoc, long *timeo_p,
+				size_t msg_len)
 {
 	struct sock *sk = asoc->base.sk;
 	long current_timeo = *timeo_p;
 	DEFINE_WAIT(wait);
 	int err = 0;
 
-	pr_debug("%s: asoc:%p, timeo:%ld, msg_len:%zu\n", __func__, asoc,
-		 *timeo_p, msg_len);
+	ASCTP_LOG4("asoc:%p, timeo:%ld, msg_len:%zu\n", asoc,
+		*timeo_p, msg_len);
 
-	/* Increment the transport and association's refcnt. */
-	if (transport)
-		sctp_transport_hold(transport);
+	/* Increment the association's refcnt.  */
 	sctp_association_hold(asoc);
 
 	/* Wait on the association specific sndbuf space. */
@@ -9264,7 +9313,7 @@ static int sctp_wait_for_sndbuf(struct sctp_association *asoc,
 					  TASK_INTERRUPTIBLE);
 		if (asoc->base.dead)
 			goto do_dead;
-		if ((!*timeo_p) || (transport && transport->dead))
+		if (!*timeo_p)
 			goto do_nonblock;
 		if (sk->sk_err || asoc->state >= SCTP_STATE_SHUTDOWN_PENDING)
 			goto do_error;
@@ -9289,9 +9338,7 @@ static int sctp_wait_for_sndbuf(struct sctp_association *asoc,
 out:
 	finish_wait(&asoc->wait, &wait);
 
-	/* Release the transport and association's refcnt. */
-	if (transport)
-		sctp_transport_put(transport);
+	/* Release the association's refcnt.  */
 	sctp_association_put(asoc);
 
 	return err;
@@ -9352,7 +9399,11 @@ void sctp_write_space(struct sock *sk)
  */
 static bool sctp_writeable(const struct sock *sk)
 {
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	return READ_ONCE(sk->sk_sndbuf) > READ_ONCE(sk->sk_wmem_queued);
+#else
+	return sk->sk_sndbuf > sk->sk_wmem_queued;
+#endif
 }
 
 /* Wait for an association to go into ESTABLISHED state. If timeout is 0,
@@ -9365,7 +9416,7 @@ static int sctp_wait_for_connect(struct sctp_association *asoc, long *timeo_p)
 	long current_timeo = *timeo_p;
 	DEFINE_WAIT(wait);
 
-	pr_debug("%s: asoc:%p, timeo:%ld\n", __func__, asoc, *timeo_p);
+	ASCTP_LOG4("asoc:%p, timeo:%ld\n", asoc, *timeo_p);
 
 	/* Increment the association's refcnt.  */
 	sctp_association_hold(asoc);
@@ -9695,6 +9746,18 @@ static int sctp_sock_migrate(struct sock *oldsk, struct sock *newsk,
 	 */
 	if (sctp_state(assoc, CLOSED) && sctp_style(newsk, TCP)) {
 		inet_sk_set_state(newsk, SCTP_SS_CLOSED);
+		newsk->sk_shutdown |= RCV_SHUTDOWN;
+	} else if ((sctp_state(assoc, SHUTDOWN_RECEIVED) ||
+		    sctp_state(assoc, SHUTDOWN_ACK_SENT)) &&
+		   sctp_style(newsk, TCP)) {
+		/* The peer's SHUTDOWN arrived while the association still
+		 * belonged to the listening socket, so sctp_cmd_new_state()
+		 * could not set RCV_SHUTDOWN on this socket. Set it here as
+		 * that path would have; otherwise, once SHUTDOWN COMPLETE frees
+		 * the association, this socket never becomes readable and
+		 * the user never sees EOF.
+		 */
+		inet_sk_set_state(newsk, SCTP_SS_CLOSING);
 		newsk->sk_shutdown |= RCV_SHUTDOWN;
 	} else {
 		inet_sk_set_state(newsk, SCTP_SS_ESTABLISHED);
