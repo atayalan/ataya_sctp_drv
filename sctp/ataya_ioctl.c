@@ -7,11 +7,14 @@
 
 #include "ataya_log.h"
 #include "ataya_ioctl.h"
-#include "ataya_migration.h"
 #include "ataya_util.h"
 
 extern sctp_timer_event_t *sctp_timer_events[SCTP_NUM_TIMEOUT_TYPES];
 extern void sctp_assoc_bh_rcv(struct work_struct *work);
+extern struct sctp_transport *sctp_transport_init(struct net *net,
+						  struct sctp_transport *peer,
+						  const union sctp_addr *addr,
+						  gfp_t gfp);
 
 extern void asctp_dentry_add(u32 lip, u32 pip, u16 lport, u16 pport,
     __s32 assoc_id, struct sctp_association *asoc,
@@ -60,7 +63,7 @@ static void aioctl_dump_sctp_ep_common(struct sctp_ep_common *base,
 #ifdef ATAYA_SUPPORT_VER_5_15_0_134
     ataya_base->hashent = hashent;
 #else
-    ataya_base->hashent = 0;
+    ataya_base->hashent = base->hashent;
 #endif
     ataya_base->type = base->type;
     ataya_base->refcnt = refcount_read(&base->refcnt);
@@ -165,12 +168,12 @@ static void aioctl_dump_sctp_transport(struct sctp_transport *t,
     ataya_t->cacc.cacc_saw_newack = t->cacc.cacc_saw_newack;
 
     // pl
-    ataya_t->pl.last_rtx_chunks = 0;
+    // last_rtx_chunks and raise_count were removed from struct sctp_transport's
+    // pl member upstream between 5.15 and 6.8; left unset here on 6.8.
     ataya_t->pl.pmtu = t->pl.pmtu;
     ataya_t->pl.probe_size = t->pl.probe_size;
     ataya_t->pl.probe_high = t->pl.probe_high;
     ataya_t->pl.probe_count = t->pl.probe_count;
-    ataya_t->pl.raise_count = 0;
     ataya_t->pl.state = t->pl.state;
 
     ataya_t->hb_nonce = t->hb_nonce;
@@ -275,7 +278,9 @@ static void aioctl_dump_asoc_peer(struct sctp_association *asoc,
     ataya_p->ecn_capable = asoc->peer.ecn_capable;
     ataya_p->ipv4_address = asoc->peer.ipv4_address;
     ataya_p->ipv6_address = asoc->peer.ipv6_address;
-    ataya_p->hostname_address = 0;
+    // hostname_address (deprecated SCTP_PARAM_HOST_NAME_ADDRESS support) was
+    // removed from struct sctp_association's peer member between 5.15 and
+    // 6.8; left unset here on 6.8.
     ataya_p->asconf_capable = asoc->peer.asconf_capable;
     ataya_p->prsctp_capable = asoc->peer.prsctp_capable;
     ataya_p->reconf_capable = asoc->peer.reconf_capable;
@@ -599,7 +604,8 @@ static int aioctl_dump_sctp_one(struct sctp_endpoint *ep, struct sctp_transport 
     sp = sctp_sk(sk);
     ASCTP_LOG4("sk: %p ep: %p t: %p asoc: %p sp: %p\n",
         sk, ep, t, asoc, sp);
-    ASCTP_LOG4("sctp_sock -> type: %#x ep: %p\n", sp->type, sp->ep);
+    ASCTP_LOG4("sctp_sock -> type: %#x sctp_hmac_alg: %s ep: %p\n",
+        sp->type, sp->sctp_hmac_alg?sp->sctp_hmac_alg:"NULL", sp->ep);
 
 #ifdef ATAYA_SUPPORT_VER_5_15_0_134
     aioctl_dump_sctp_asoc(asoc, ep->hashent, &dump->asoc);
@@ -615,7 +621,7 @@ out:
     return err;
 }
 
-int ataya_transport_lookup_process(sctp_callback_t cb, struct net *net,
+static int ataya_transport_lookup_process(sctp_callback_t cb, struct net *net,
 	const union sctp_addr *laddr, const union sctp_addr *paddr, void *p)
 {
 	struct sctp_transport *transport;
@@ -623,7 +629,7 @@ int ataya_transport_lookup_process(sctp_callback_t cb, struct net *net,
 	int err = -ENOENT;
 
 	rcu_read_lock();
-	transport = ataya_addrs_lookup_transport(net, laddr, paddr);
+	transport = sctp_addrs_lookup_transport(net, laddr, paddr, 0, 0);
 	if (!transport) {
         ASCTP_LOG0("Failed to find the transport\n");
 		rcu_read_unlock();
@@ -960,6 +966,12 @@ struct sctp_transport *ataya_transport_new(struct net *net,
     union sctp_addr addr;
     union ataya_addr *ipaddr;
 
+    transport = kzalloc(sizeof(*transport), gfp);
+    if (!transport) {
+        ASCTP_LOG0("Failed to allocate memory\n");
+        goto fail;
+    }
+
     // memcpy(&addr, &rest->asoc.peer.primary_path.ipaddr, sizeof(addr));
     memset(&addr, 0, sizeof(addr));
     ipaddr = &rest->asoc.peer.primary_path.ipaddr;
@@ -969,21 +981,24 @@ struct sctp_transport *ataya_transport_new(struct net *net,
     dump_data_bytes((u8 *)&addr, sizeof(addr), "primary_path ipaddr");
     if (addr.v4.sin_family == 0) {
         ASCTP_LOG0("primary_path ipaddr sin_family is zero\n");
-        goto fail;
+        goto fail_init;
+    }
+    if (!sctp_transport_init(net, transport, &addr, gfp)) {
+        ASCTP_LOG0("Failed to init transport\n");
+       goto fail_init;
     }
 
-    transport = sctp_transport_new(net, &addr, gfp);
-    if (!transport) {
-        ASCTP_LOG0("Failed to allocate memory\n");
-        goto fail;
-    }
     // Restore the transport dumped values
     transport->rto = rest->asoc.peer.primary_path.rto;
     transport->param_flags = rest->asoc.peer.primary_path.param_flags;
     transport->pf_retrans = rest->asoc.peer.primary_path.pf_retrans;
     transport->hb_nonce = rest->asoc.peer.primary_path.hb_nonce;
 
+    SCTP_DBG_OBJCNT_INC(transport);
+
     return transport;
+fail_init:
+    kfree(transport);
 fail:
     return NULL;
 }
@@ -1283,7 +1298,7 @@ int ataya_ioctl_restore(struct socket *socket, struct restore_sctp_sess *rest)
         if (out) {
             out->mid = rest->asoc.stream.out[i].mid;
             out->mid_uo = rest->asoc.stream.out[i].mid_uo;
-            ASCTP_LOG4("OUT stream: %u ssn: %#x\n", i, out->ssn);
+            ASCTP_LOG4("OUT stream: %u ssn: %#x\n", i, out[i].ssn);
         }
     }
 #endif
