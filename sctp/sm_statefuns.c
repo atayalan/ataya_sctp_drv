@@ -49,6 +49,8 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/sctp.h>
 
+#include "ataya_log.h"
+
 static struct sctp_packet *sctp_abort_pkt_new(
 					struct net *net,
 					const struct sctp_endpoint *ep,
@@ -285,6 +287,7 @@ enum sctp_disposition sctp_sf_do_4_C(struct net *net,
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_CLOSED));
+	ASCTP_LOG0("set the socket state to close\n");
 
 	SCTP_INC_STATS(net, SCTP_MIB_SHUTDOWNS);
 	SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
@@ -606,11 +609,6 @@ enum sctp_disposition sctp_sf_do_5_1C_ack(struct net *net,
 	sctp_add_cmd_sf(commands, SCTP_CMD_PEER_INIT,
 			SCTP_PEER_INIT(initchunk));
 
-	/* SCTP-AUTH: generate the association shared keys so that
-	 * we can potentially sign the COOKIE-ECHO.
-	 */
-	sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_SHKEY, SCTP_NULL());
-
 	/* Reset init error count upon receipt of INIT-ACK.  */
 	sctp_add_cmd_sf(commands, SCTP_CMD_INIT_COUNTER_RESET, SCTP_NULL());
 
@@ -624,6 +622,11 @@ enum sctp_disposition sctp_sf_do_5_1C_ack(struct net *net,
 			SCTP_TO(SCTP_EVENT_TIMEOUT_T1_COOKIE));
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_COOKIE_ECHOED));
+
+	/* SCTP-AUTH: generate the association shared keys so that
+	 * we can potentially sign the COOKIE-ECHO.
+	 */
+	sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_SHKEY, SCTP_NULL());
 
 	/* 5.1 C) "A" shall then send the State Cookie received in the
 	 * INIT ACK chunk in a COOKIE ECHO chunk, ...
@@ -786,7 +789,6 @@ enum sctp_disposition sctp_sf_do_5_1D_ce(struct net *net,
 			return sctp_sf_pdiscard(net, ep, asoc, type, arg, commands);
 		}
 	}
-
 	peer_init = (struct sctp_init_chunk *)(chunk->subh.cookie_hdr + 1);
 	cid = peer_init->chunk_hdr.type;
 	if (!sctp_sk(sk)->hmac &&
@@ -1069,6 +1071,8 @@ enum sctp_disposition sctp_sf_sendbeat_8_3(struct net *net,
 		/* CMD_ASSOC_FAILED calls CMD_DELETE_TCB. */
 		sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 				SCTP_PERR(SCTP_ERROR_NO_ERROR));
+		ASCTP_LOG0("Set association failed: ovall: %#x max_retrans: %#x\n",
+			asoc->overall_error_count, asoc->max_retrans);
 		SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 		SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 		return SCTP_DISPOSITION_DELETE_TCB;
@@ -1117,6 +1121,7 @@ enum sctp_disposition sctp_sf_send_reconf(struct net *net,
 		/* CMD_ASSOC_FAILED calls CMD_DELETE_TCB. */
 		sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 				SCTP_PERR(SCTP_ERROR_NO_ERROR));
+		ASCTP_LOG0("Set association failed due to reach max restrans\n");
 		SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 		SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 		return SCTP_DISPOSITION_DELETE_TCB;
@@ -1319,9 +1324,8 @@ enum sctp_disposition sctp_sf_backbeat_8_3(struct net *net,
 	/* Check if the timestamp looks valid.  */
 	if (time_after(hbinfo->sent_at, jiffies) ||
 	    time_after(jiffies, hbinfo->sent_at + max_interval)) {
-		pr_debug("%s: HEARTBEAT ACK with invalid timestamp received "
-			 "for transport:%p\n", __func__, link);
-
+		ASCTP_LOG4("HEARTBEAT ACK with invalid timestamp received "
+			"for transport:%p\n", link);
 		return SCTP_DISPOSITION_DISCARD;
 	}
 
@@ -1868,6 +1872,7 @@ static int sctp_sf_do_assoc_update(struct sctp_association *asoc,
 	sctp_add_cmd_sf(cmds, SCTP_CMD_SET_SK_ERR, SCTP_ERROR(ECONNABORTED));
 	sctp_add_cmd_sf(cmds, SCTP_CMD_ASSOC_FAILED,
 			SCTP_PERR(SCTP_ERROR_RSRC_LOW));
+	ASCTP_LOG0("Set association failed\n");
 	SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 	SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 
@@ -2754,6 +2759,7 @@ static enum sctp_disposition __sctp_sf_do_9_1_abort(
 	sctp_add_cmd_sf(commands, SCTP_CMD_SET_SK_ERR, SCTP_ERROR(ECONNRESET));
 	/* ASSOC_FAILED will DELETE_TCB. */
 	sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED, SCTP_PERR(error));
+	ASCTP_LOG0("Set association failed\n");
 	SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 	SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 
@@ -2847,10 +2853,11 @@ static enum sctp_disposition sctp_stop_t1_and_abort(
 					const struct sctp_association *asoc,
 					struct sctp_transport *transport)
 {
-	pr_debug("%s: ABORT received (INIT)\n", __func__);
+	ASCTP_LOG4("ABORT received (INIT)\n");
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_CLOSED));
+	ASCTP_LOG0("set the socket state to close\n");
 	SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 	sctp_add_cmd_sf(commands, SCTP_CMD_TIMER_STOP,
 			SCTP_TO(SCTP_EVENT_TIMEOUT_T1_INIT));
@@ -2924,7 +2931,7 @@ enum sctp_disposition sctp_sf_do_9_2_shutdown(
 	ctsn = ntohl(sdh->cum_tsn_ack);
 
 	if (TSN_lt(ctsn, asoc->ctsn_ack_point)) {
-		pr_debug("%s: ctsn:%x, ctsn_ack_point:%x\n", __func__, ctsn,
+		ASCTP_LOG4("ctsn:%x, ctsn_ack_point:%x\n", ctsn,
 			 asoc->ctsn_ack_point);
 
 		return SCTP_DISPOSITION_DISCARD;
@@ -3009,8 +3016,8 @@ enum sctp_disposition sctp_sf_do_9_2_shut_ctsn(
 	ctsn = ntohl(sdh->cum_tsn_ack);
 
 	if (TSN_lt(ctsn, asoc->ctsn_ack_point)) {
-		pr_debug("%s: ctsn:%x, ctsn_ack_point:%x\n", __func__, ctsn,
-			 asoc->ctsn_ack_point);
+		ASCTP_LOG4("ctsn:%x, ctsn_ack_point:%x\n", ctsn,
+			asoc->ctsn_ack_point);
 
 		return SCTP_DISPOSITION_DISCARD;
 	}
@@ -3248,14 +3255,18 @@ enum sctp_disposition sctp_sf_eat_data_6_2(struct net *net,
 	if (!sctp_vtag_verify(chunk, asoc)) {
 		sctp_add_cmd_sf(commands, SCTP_CMD_REPORT_BAD_TAG,
 				SCTP_NULL());
+		ASCTP_LOG4("Failed to verify sctp vtag\n");
 		return sctp_sf_pdiscard(net, ep, asoc, type, arg, commands);
 	}
 
-	if (!sctp_chunk_length_valid(chunk, sctp_datachk_len(&asoc->stream)))
+	if (!sctp_chunk_length_valid(chunk, sctp_datachk_len(&asoc->stream))) {
+		ASCTP_LOG4("Invalid chunk length\n");
 		return sctp_sf_violation_chunklen(net, ep, asoc, type, arg,
 						  commands);
+	}
 
 	error = sctp_eat_data(asoc, chunk, commands);
+	// ASCTP_LOG4("sctp_eat_data_ret: %d\n", error);
 	switch (error) {
 	case SCTP_IERROR_NO_ERROR:
 		break;
@@ -3376,6 +3387,7 @@ enum sctp_disposition sctp_sf_eat_data_fast_4_4(
 						  commands);
 
 	error = sctp_eat_data(asoc, chunk, commands);
+	// ASCTP_LOG4("sctp_eat_data_ret: %d\n", error);
 	switch (error) {
 	case SCTP_IERROR_NO_ERROR:
 	case SCTP_IERROR_HIGH_TSN:
@@ -3489,7 +3501,7 @@ enum sctp_disposition sctp_sf_eat_sack_6_2(struct net *net,
 	 *     Point indicates an out-of-order SACK.
 	 */
 	if (TSN_lt(ctsn, asoc->ctsn_ack_point)) {
-		pr_debug("%s: ctsn:%x, ctsn_ack_point:%x\n", __func__, ctsn,
+		ASCTP_LOG4("ctsn:%x, ctsn_ack_point:%x\n", ctsn,
 			 asoc->ctsn_ack_point);
 
 		return SCTP_DISPOSITION_DISCARD;
@@ -3699,6 +3711,7 @@ enum sctp_disposition sctp_sf_do_9_2_final(struct net *net,
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_CLOSED));
+	ASCTP_LOG0("set the socket state to close\n");
 	SCTP_INC_STATS(net, SCTP_MIB_SHUTDOWNS);
 	SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 	sctp_add_cmd_sf(commands, SCTP_CMD_REPLY, SCTP_CHUNK(reply));
@@ -3797,7 +3810,11 @@ enum sctp_disposition sctp_sf_ootb(struct net *net,
 		}
 
 		ch = (struct sctp_chunkhdr *)ch_end;
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 	} while (ch_end + sizeof(*ch) < skb_tail_pointer(skb));
+#else
+	} while (ch_end < skb_tail_pointer(skb));
+#endif
 
 	if (ootb_shut_ack)
 		return sctp_sf_shut_8_4_5(net, ep, asoc, type, arg, commands);
@@ -4130,6 +4147,7 @@ enum sctp_disposition sctp_sf_do_asconf_ack(struct net *net,
 				SCTP_ERROR(ECONNABORTED));
 		sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 				SCTP_PERR(SCTP_ERROR_ASCONF_ACK));
+		ASCTP_LOG0("Set association failed - ADDIP_SERIAL_gte\n");
 		SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 		SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 		return SCTP_DISPOSITION_ABORT;
@@ -4160,6 +4178,7 @@ enum sctp_disposition sctp_sf_do_asconf_ack(struct net *net,
 				SCTP_ERROR(ECONNABORTED));
 		sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 				SCTP_PERR(SCTP_ERROR_ASCONF_ACK));
+		ASCTP_LOG0("Set association failed - asoc->addip_last_asconf\n");
 		SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 		SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 		return SCTP_DISPOSITION_ABORT;
@@ -4279,7 +4298,7 @@ enum sctp_disposition sctp_sf_eat_fwd_tsn(struct net *net,
 	skb_pull(chunk->skb, len);
 
 	tsn = ntohl(fwdtsn_hdr->new_cum_tsn);
-	pr_debug("%s: TSN 0x%x\n", __func__, tsn);
+	ASCTP_LOG4("TSN 0x%x\n", tsn);
 
 	/* The TSN is too high--silently discard the chunk and count on it
 	 * getting retransmitted later.
@@ -4346,7 +4365,7 @@ enum sctp_disposition sctp_sf_eat_fwd_tsn_fast(
 	skb_pull(chunk->skb, len);
 
 	tsn = ntohl(fwdtsn_hdr->new_cum_tsn);
-	pr_debug("%s: TSN 0x%x\n", __func__, tsn);
+	ASCTP_LOG4("TSN 0x%x\n", tsn);
 
 	/* The TSN is too high--silently discard the chunk and count on it
 	 * getting retransmitted later.
@@ -4582,7 +4601,7 @@ enum sctp_disposition sctp_sf_unk_chunk(struct net *net,
 	struct sctp_chunk *err_chunk;
 	struct sctp_chunkhdr *hdr;
 
-	pr_debug("%s: processing unknown chunk id:%d\n", __func__, type.chunk);
+	ASCTP_LOG4("processing unknown chunk id:%d\n", type.chunk);
 
 	if (!sctp_vtag_verify(unk_chunk, asoc))
 		return sctp_sf_pdiscard(net, ep, asoc, type, arg, commands);
@@ -4671,7 +4690,7 @@ enum sctp_disposition sctp_sf_discard_chunk(struct net *net,
 		return sctp_sf_violation_chunklen(net, ep, asoc, type, arg,
 						  commands);
 
-	pr_debug("%s: chunk:%d is discarded\n", __func__, type.chunk);
+	ASCTP_LOG4("chunk:%d is discarded\n", type.chunk);
 
 	return SCTP_DISPOSITION_DISCARD;
 }
@@ -4809,6 +4828,8 @@ static enum sctp_disposition sctp_sf_abort_violation(
 					SCTP_ERROR(ECONNABORTED));
 			sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 					SCTP_PERR(SCTP_ERROR_PROTO_VIOLATION));
+			ASCTP_LOG0("Set association failed - due to asoc state >= : %#x\n",
+				asoc->state);
 			SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 		}
 	} else {
@@ -4908,6 +4929,7 @@ static enum sctp_disposition sctp_sf_violation_paramlen(
 			SCTP_ERROR(ECONNABORTED));
 	sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 			SCTP_PERR(SCTP_ERROR_PROTO_VIOLATION));
+	ASCTP_LOG0("Set association failed \n");
 	SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 	SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 
@@ -5255,7 +5277,7 @@ enum sctp_disposition sctp_sf_do_9_1_prm_abort(
 	/* Delete the established association. */
 	sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 			SCTP_PERR(SCTP_ERROR_USER_ABORT));
-
+	ASCTP_LOG0("Set association failed - user abort\n");
 	SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 	SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 
@@ -5317,7 +5339,7 @@ enum sctp_disposition sctp_sf_cookie_wait_prm_shutdown(
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_CLOSED));
-
+	ASCTP_LOG0("set the socket state to close\n");
 	SCTP_INC_STATS(net, SCTP_MIB_SHUTDOWNS);
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_DELETE_TCB, SCTP_NULL());
@@ -5386,7 +5408,7 @@ enum sctp_disposition sctp_sf_cookie_wait_prm_abort(
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_CLOSED));
-
+	ASCTP_LOG0("set the socket state to close\n");
 	SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 
 	/* Even if we can't send the ABORT due to low memory delete the
@@ -5612,8 +5634,8 @@ enum sctp_disposition sctp_sf_ignore_primitive(
 					void *arg,
 					struct sctp_cmd_seq *commands)
 {
-	pr_debug("%s: primitive type:%d is ignored\n", __func__,
-		 type.primitive);
+	ASCTP_LOG4("primitive type:%d is ignored\n",
+		type.primitive);
 
 	return SCTP_DISPOSITION_DISCARD;
 }
@@ -5811,8 +5833,8 @@ enum sctp_disposition sctp_sf_ignore_other(struct net *net,
 					   void *arg,
 					   struct sctp_cmd_seq *commands)
 {
-	pr_debug("%s: the event other type:%d is ignored\n",
-		 __func__, type.other);
+	ASCTP_LOG4("the event other type:%d is ignored\n",
+		type.other);
 
 	return SCTP_DISPOSITION_DISCARD;
 }
@@ -5863,6 +5885,8 @@ enum sctp_disposition sctp_sf_do_6_3_3_rtx(struct net *net,
 			/* CMD_ASSOC_FAILED calls CMD_DELETE_TCB. */
 			sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 					SCTP_PERR(SCTP_ERROR_NO_ERROR));
+			ASCTP_LOG0("Set association failed - max_retrans %#x:%#x\n",
+				asoc->overall_error_count, asoc->max_retrans);
 			SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 			SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 			return SCTP_DISPOSITION_DELETE_TCB;
@@ -5963,7 +5987,7 @@ enum sctp_disposition sctp_sf_t1_init_timer_expire(
 	struct sctp_chunk *repl = NULL;
 	struct sctp_bind_addr *bp;
 
-	pr_debug("%s: timer T1 expired (INIT)\n", __func__);
+	ASCTP_LOG4("timer T1 expired (INIT)\n");
 
 	SCTP_INC_STATS(net, SCTP_MIB_T1_INIT_EXPIREDS);
 
@@ -5983,9 +6007,9 @@ enum sctp_disposition sctp_sf_t1_init_timer_expire(
 
 		sctp_add_cmd_sf(commands, SCTP_CMD_REPLY, SCTP_CHUNK(repl));
 	} else {
-		pr_debug("%s: giving up on INIT, attempts:%d "
-			 "max_init_attempts:%d\n", __func__, attempts,
-			 asoc->max_init_attempts);
+		ASCTP_LOG4("giving up on INIT, attempts:%d "
+			"max_init_attempts:%d\n", attempts,
+			asoc->max_init_attempts);
 
 		sctp_add_cmd_sf(commands, SCTP_CMD_SET_SK_ERR,
 				SCTP_ERROR(ETIMEDOUT));
@@ -6027,7 +6051,7 @@ enum sctp_disposition sctp_sf_t1_cookie_timer_expire(
 	int attempts = asoc->init_err_counter + 1;
 	struct sctp_chunk *repl = NULL;
 
-	pr_debug("%s: timer T1 expired (COOKIE-ECHO)\n", __func__);
+	ASCTP_LOG4("timer T1 expired (COOKIE-ECHO)\n");
 
 	SCTP_INC_STATS(net, SCTP_MIB_T1_COOKIE_EXPIREDS);
 
@@ -6077,7 +6101,7 @@ enum sctp_disposition sctp_sf_t2_timer_expire(
 {
 	struct sctp_chunk *reply = NULL;
 
-	pr_debug("%s: timer T2 expired\n", __func__);
+	ASCTP_LOG4("timer T2 expired\n");
 
 	SCTP_INC_STATS(net, SCTP_MIB_T2_SHUTDOWN_EXPIREDS);
 
@@ -6089,6 +6113,7 @@ enum sctp_disposition sctp_sf_t2_timer_expire(
 		/* Note:  CMD_ASSOC_FAILED calls CMD_DELETE_TCB. */
 		sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 				SCTP_PERR(SCTP_ERROR_NO_ERROR));
+		ASCTP_LOG0("Set association failed - max_retrans\n");
 		SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 		SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 		return SCTP_DISPOSITION_DELETE_TCB;
@@ -6178,6 +6203,7 @@ enum sctp_disposition sctp_sf_t4_timer_expire(
 				SCTP_ERROR(ETIMEDOUT));
 		sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 				SCTP_PERR(SCTP_ERROR_NO_ERROR));
+		ASCTP_LOG0("Set association failed - max_retrans\n");
 		SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 		SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 		return SCTP_DISPOSITION_ABORT;
@@ -6224,7 +6250,7 @@ enum sctp_disposition sctp_sf_t5_timer_expire(
 {
 	struct sctp_chunk *reply = NULL;
 
-	pr_debug("%s: timer T5 expired\n", __func__);
+	ASCTP_LOG4("timer T5 expired\n");
 
 	SCTP_INC_STATS(net, SCTP_MIB_T5_SHUTDOWN_GUARD_EXPIREDS);
 
@@ -6237,7 +6263,7 @@ enum sctp_disposition sctp_sf_t5_timer_expire(
 			SCTP_ERROR(ETIMEDOUT));
 	sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 			SCTP_PERR(SCTP_ERROR_NO_ERROR));
-
+	ASCTP_LOG0("Set association failed\n");
 	SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 	SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
 
@@ -6339,7 +6365,7 @@ enum sctp_disposition sctp_sf_timer_ignore(struct net *net,
 					   void *arg,
 					   struct sctp_cmd_seq *commands)
 {
-	pr_debug("%s: timer %d ignored\n", __func__, type.chunk);
+	ASCTP_LOG4("timer %d ignored\n", type.chunk);
 
 	return SCTP_DISPOSITION_CONSUME;
 }
@@ -6552,7 +6578,7 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 	skb_pull(chunk->skb, sctp_datahdr_len(&asoc->stream));
 
 	tsn = ntohl(data_hdr->tsn);
-	pr_debug("%s: TSN 0x%x\n", __func__, tsn);
+	ASCTP_LOG4("TSN %#x SSN: %#x\n", tsn, ntohs(data_hdr->ssn));
 
 	/* ASSERT:  Now skb->data is really the user data.  */
 
@@ -6584,10 +6610,12 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 		 */
 		if (chunk->asoc)
 			chunk->asoc->stats.outofseqtsns++;
+		ASCTP_LOG4("High value of TSN: %u\n", tsn);
 		return SCTP_IERROR_HIGH_TSN;
 	} else if (tmp > 0) {
 		/* This is a duplicate.  Record it.  */
 		sctp_add_cmd_sf(commands, SCTP_CMD_REPORT_DUP, SCTP_U32(tsn));
+		ASCTP_LOG4("Duplicate of TSN: %u\n", tsn);
 		return SCTP_IERROR_DUP_TSN;
 	}
 
@@ -6598,12 +6626,12 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 	 */
 	datalen = ntohs(chunk->chunk_hdr->length);
 	datalen -= sctp_datachk_len(&asoc->stream);
+	// ASCTP_LOG4("Chunk hdr L: %u-%zu\n", ntohs(chunk->chunk_hdr->length), datalen);
 
 	deliver = SCTP_CMD_CHUNK_ULP;
 
 	/* Think about partial delivery. */
 	if ((datalen >= asoc->rwnd) && (!asoc->ulpq.pd_mode)) {
-
 		/* Even if we don't accept this chunk there is
 		 * memory pressure.
 		 */
@@ -6626,12 +6654,11 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 		 */
 		if (sctp_tsnmap_has_gap(map) &&
 		    (sctp_tsnmap_get_ctsn(map) + 1) == tsn) {
-			pr_debug("%s: reneging for tsn:%u\n", __func__, tsn);
+			ASCTP_LOG4("reneging for tsn:%u\n", tsn);
 			deliver = SCTP_CMD_RENEGE;
 		} else {
-			pr_debug("%s: discard tsn:%u len:%zu, rwnd:%d\n",
-				 __func__, tsn, datalen, asoc->rwnd);
-
+			ASCTP_LOG4(" discard tsn:%u len:%zu, rwnd:%d\n",
+				tsn, datalen, asoc->rwnd);
 			return SCTP_IERROR_IGNORE_TSN;
 		}
 	}
@@ -6646,8 +6673,8 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 	if (sk_under_memory_pressure(sk)) {
 		if (sctp_tsnmap_has_gap(map) &&
 		    (sctp_tsnmap_get_ctsn(map) + 1) == tsn) {
-			pr_debug("%s: under pressure, reneging for tsn:%u\n",
-				 __func__, tsn);
+			ASCTP_LOG4("under pressure, reneging for tsn:%u\n",
+				tsn);
 			deliver = SCTP_CMD_RENEGE;
 		}
 	}
@@ -6674,8 +6701,10 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 				SCTP_ERROR(ECONNABORTED));
 		sctp_add_cmd_sf(commands, SCTP_CMD_ASSOC_FAILED,
 				SCTP_PERR(SCTP_ERROR_NO_DATA));
+		ASCTP_LOG0("Set association failed - no user data\n");
 		SCTP_INC_STATS(net, SCTP_MIB_ABORTEDS);
 		SCTP_DEC_STATS(net, SCTP_MIB_CURRESTAB);
+		ASCTP_LOG4("No data of TSN: %u\n", tsn);
 		return SCTP_IERROR_NO_DATA;
 	}
 
@@ -6713,6 +6742,7 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 		if (err)
 			sctp_add_cmd_sf(commands, SCTP_CMD_REPLY,
 					SCTP_CHUNK(err));
+		ASCTP_LOG4("Bad stream of TSN: %u\n", tsn);
 		return SCTP_IERROR_BAD_STREAM;
 	}
 
@@ -6723,8 +6753,10 @@ static int sctp_eat_data(const struct sctp_association *asoc,
 	 * SSN is smaller then the next expected one.  If it is, it wrapped
 	 * and is invalid.
 	 */
-	if (!asoc->stream.si->validate_data(chunk))
+	if (!asoc->stream.si->validate_data(chunk)) {
+		ASCTP_LOG4("Protocol violation of TSN: %u\n", tsn);
 		return SCTP_IERROR_PROTO_VIOLATION;
+	}
 
 	/* Send the data up to the user.  Note:  Schedule  the
 	 * SCTP_CMD_CHUNK_ULP cmd before the SCTP_CMD_GEN_SACK, as the SACK

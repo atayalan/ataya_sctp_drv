@@ -37,6 +37,8 @@
 #include <net/sctp/sm.h>
 #include <net/sctp/stream_sched.h>
 
+#include "ataya_log.h"
+
 static int sctp_cmd_interpreter(enum sctp_event_type event_type,
 				union sctp_subtype subtype,
 				enum sctp_state state,
@@ -241,12 +243,11 @@ void sctp_generate_t3_rtx_event(struct timer_list *t)
 
 	bh_lock_sock(sk);
 	if (sock_owned_by_user(sk)) {
-		pr_debug("%s: sock is busy\n", __func__);
+		ASCTP_LOG4("sock is busy\n");
 
 		/* Try again later.  */
-		sctp_transport_hold(transport);
-		if (mod_timer(&transport->T3_rtx_timer, jiffies + (HZ / 20)))
-			sctp_transport_put(transport);
+		if (!mod_timer(&transport->T3_rtx_timer, jiffies + (HZ/20)))
+			sctp_transport_hold(transport);
 		goto out_unlock;
 	}
 
@@ -277,13 +278,11 @@ static void sctp_generate_timeout_event(struct sctp_association *asoc,
 
 	bh_lock_sock(sk);
 	if (sock_owned_by_user(sk)) {
-		pr_debug("%s: sock is busy: timer %d\n", __func__,
-			 timeout_type);
+		ASCTP_LOG4("sock is busy: timer %d\n", timeout_type);
 
 		/* Try again later.  */
-		sctp_association_hold(asoc);
-		if (mod_timer(&asoc->timers[timeout_type], jiffies + (HZ / 20)))
-			sctp_association_put(asoc);
+		if (!mod_timer(&asoc->timers[timeout_type], jiffies + (HZ/20)))
+			sctp_association_hold(asoc);
 		goto out_unlock;
 	}
 
@@ -372,12 +371,11 @@ void sctp_generate_heartbeat_event(struct timer_list *t)
 
 	bh_lock_sock(sk);
 	if (sock_owned_by_user(sk)) {
-		pr_debug("%s: sock is busy\n", __func__);
+		ASCTP_LOG4("sock is busy\n");
 
 		/* Try again later.  */
-		sctp_transport_hold(transport);
-		if (mod_timer(&transport->hb_timer, jiffies + (HZ / 20)))
-			sctp_transport_put(transport);
+		if (!mod_timer(&transport->hb_timer, jiffies + (HZ/20)))
+			sctp_transport_hold(transport);
 		goto out_unlock;
 	}
 
@@ -386,9 +384,8 @@ void sctp_generate_heartbeat_event(struct timer_list *t)
 	timeout = sctp_transport_timeout(transport);
 	if (elapsed < timeout) {
 		elapsed = timeout - elapsed;
-		sctp_transport_hold(transport);
-		if (mod_timer(&transport->hb_timer, jiffies + elapsed))
-			sctp_transport_put(transport);
+		if (!mod_timer(&transport->hb_timer, jiffies + elapsed))
+			sctp_transport_hold(transport);
 		goto out_unlock;
 	}
 
@@ -418,13 +415,12 @@ void sctp_generate_proto_unreach_event(struct timer_list *t)
 
 	bh_lock_sock(sk);
 	if (sock_owned_by_user(sk)) {
-		pr_debug("%s: sock is busy\n", __func__);
+		ASCTP_LOG4("sock is busy\n");
 
 		/* Try again later.  */
-		sctp_transport_hold(transport);
-		if (mod_timer(&transport->proto_unreach_timer,
-			      jiffies + (HZ / 20)))
-			sctp_transport_put(transport);
+		if (!mod_timer(&transport->proto_unreach_timer,
+				jiffies + (HZ/20)))
+			sctp_transport_hold(transport);
 		goto out_unlock;
 	}
 
@@ -455,12 +451,11 @@ void sctp_generate_reconf_event(struct timer_list *t)
 
 	bh_lock_sock(sk);
 	if (sock_owned_by_user(sk)) {
-		pr_debug("%s: sock is busy\n", __func__);
+		ASCTP_LOG4("sock is busy\n");
 
 		/* Try again later.  */
-		sctp_transport_hold(transport);
-		if (mod_timer(&transport->reconf_timer, jiffies + (HZ / 20)))
-			sctp_transport_put(transport);
+		if (!mod_timer(&transport->reconf_timer, jiffies + (HZ / 20)))
+			sctp_transport_hold(transport);
 		goto out_unlock;
 	}
 
@@ -492,12 +487,11 @@ void sctp_generate_probe_event(struct timer_list *t)
 
 	bh_lock_sock(sk);
 	if (sock_owned_by_user(sk)) {
-		pr_debug("%s: sock is busy\n", __func__);
+		ASCTP_LOG4("sock is busy\n");
 
 		/* Try again later.  */
-		sctp_transport_hold(transport);
-		if (mod_timer(&transport->probe_timer, jiffies + (HZ / 20)))
-			sctp_transport_put(transport);
+		if (!mod_timer(&transport->probe_timer, jiffies + (HZ / 20)))
+			sctp_transport_hold(transport);
 		goto out_unlock;
 	}
 
@@ -573,9 +567,14 @@ static void sctp_do_8_2_transport_strike(struct sctp_cmd_seq *commands,
 		asoc->overall_error_count++;
 		if (transport->state != SCTP_INACTIVE)
 			transport->error_count++;
+		ASCTP_LOG4("is_hb not set asoc inc overall_error_count: %#x\n",
+			asoc->overall_error_count);
 	 } else if (transport->hb_sent) {
-		if (transport->state != SCTP_UNCONFIRMED)
+		if (transport->state != SCTP_UNCONFIRMED) {
 			asoc->overall_error_count++;
+			ASCTP_LOG4("hb sent - state: %#x asoc inc overall_error_count: %#x\n",
+				transport->state, asoc->overall_error_count);
+		}
 		if (transport->state != SCTP_INACTIVE)
 			transport->error_count++;
 	}
@@ -600,12 +599,12 @@ static void sctp_do_8_2_transport_strike(struct sctp_cmd_seq *commands,
 
 	if (transport->state != SCTP_INACTIVE &&
 	    (transport->error_count > transport->pathmaxrxt)) {
-		pr_debug("%s: association:%p transport addr:%pISpc failed\n",
-			 __func__, asoc, &transport->ipaddr.sa);
+		ASCTP_LOG4("association:%p transport addr:%pISpc failed\n",
+			asoc, &transport->ipaddr.sa);
 
 		sctp_assoc_control_transport(asoc, transport,
-					     SCTP_TRANSPORT_DOWN,
-					     SCTP_FAILED_THRESHOLD);
+					    SCTP_TRANSPORT_DOWN,
+					    SCTP_FAILED_THRESHOLD);
 	}
 
 	if (transport->error_count > transport->ps_retrans &&
@@ -645,6 +644,7 @@ static void sctp_cmd_init_failed(struct sctp_cmd_seq *commands,
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_CLOSED));
+	ASCTP_LOG0("set the socket state to close\n");
 
 	/* SEND_FAILED sent later when cleaning up the association. */
 	asoc->outqueue.error = error;
@@ -686,6 +686,7 @@ static void sctp_cmd_assoc_failed(struct sctp_cmd_seq *commands,
 
 	sctp_add_cmd_sf(commands, SCTP_CMD_NEW_STATE,
 			SCTP_STATE(SCTP_STATE_CLOSED));
+	ASCTP_LOG0("set the socket state to close\n");
 
 	/* SEND_FAILED sent later when cleaning up the association. */
 	asoc->outqueue.error = error;
@@ -878,7 +879,7 @@ static void sctp_cmd_new_state(struct sctp_cmd_seq *cmds,
 
 	asoc->state = state;
 
-	pr_debug("%s: asoc:%p[%s]\n", __func__, asoc, sctp_state_tbl[state]);
+	ASCTP_LOG4("asoc:%p[%s]\n", asoc, sctp_state_tbl[state]);
 
 	if (sctp_style(sk, TCP)) {
 		/* Change the sk->sk_state of a TCP-style socket that has
@@ -1099,10 +1100,10 @@ static void sctp_cmd_t1_timer_update(struct sctp_association *asoc,
 		}
 		asoc->init_cycle++;
 
-		pr_debug("%s: T1[%s] timeout adjustment init_err_counter:%d"
-			 " cycle:%d timeout:%ld\n", __func__, name,
-			 asoc->init_err_counter, asoc->init_cycle,
-			 asoc->timeouts[timer]);
+		ASCTP_LOG4("T1[%s] timeout adjustment init_err_counter:%d"
+			" cycle:%d timeout:%ld\n", name,
+			asoc->init_err_counter, asoc->init_cycle,
+			asoc->timeouts[timer]);
 	}
 
 }
@@ -1128,16 +1129,16 @@ static void sctp_cmd_send_msg(struct sctp_association *asoc,
  * functionality there.
  */
 #define debug_pre_sfn() \
-	pr_debug("%s[pre-fn]: ep:%p, %s, %s, asoc:%p[%s], %s\n", __func__, \
+	ASCTP_LOG4("[pre-fn]: ep:%p, %s, %s, asoc:%p[%s], %s\n", \
 		 ep, sctp_evttype_tbl[event_type], (*debug_fn)(subtype),   \
 		 asoc, sctp_state_tbl[state], state_fn->name)
 
 #define debug_post_sfn() \
-	pr_debug("%s[post-fn]: asoc:%p, status:%s\n", __func__, asoc, \
+	ASCTP_LOG4("[post-fn]: asoc:%p, status:%s\n", asoc, \
 		 sctp_status_tbl[status])
 
 #define debug_post_sfx() \
-	pr_debug("%s[post-sfx]: error:%d, asoc:%p[%s]\n", __func__, error, \
+	ASCTP_LOG4("[post-sfx]: error:%d, asoc:%p[%s]\n", error, \
 		 asoc, sctp_state_tbl[(asoc && sctp_id2assoc(ep->base.sk, \
 		 sctp_assoc2id(asoc))) ? asoc->state : SCTP_STATE_CLOSED])
 
@@ -1210,9 +1211,9 @@ static int sctp_side_effects(enum sctp_event_type event_type,
 
 	switch (status) {
 	case SCTP_DISPOSITION_DISCARD:
-		pr_debug("%s: ignored sctp protocol event - state:%d, "
-			 "event_type:%d, event_id:%d\n", __func__, state,
-			 event_type, subtype.chunk);
+		ASCTP_LOG4("ignored sctp protocol event - state:%d, "
+			"event_type:%d, event_id:%d\n", state,
+			event_type, subtype.chunk);
 		break;
 
 	case SCTP_DISPOSITION_NOMEM:
@@ -1257,10 +1258,14 @@ static int sctp_side_effects(enum sctp_event_type event_type,
 	default:
 		pr_err("impossible disposition %d in state %d, event_type %d, event_id %d\n",
 		       status, state, event_type, subtype.chunk);
+#ifdef ATAYA_SUPPORT_VER_5_15_0_134
 		error = status;
 		if (error >= 0)
 			error = -EINVAL;
 		WARN_ON_ONCE(1);
+#else
+		BUG();
+#endif
 		break;
 	}
 
@@ -1465,8 +1470,8 @@ static int sctp_cmd_interpreter(enum sctp_event_type event_type,
 
 		case SCTP_CMD_CHUNK_ULP:
 			/* Send a chunk to the sockets layer.  */
-			pr_debug("%s: sm_sideff: chunk_up:%p, ulpq:%p\n",
-				 __func__, cmd->obj.chunk, &asoc->ulpq);
+			ASCTP_LOG4("sm_sideff: chunk_up:%p, ulpq:%p\n",
+				cmd->obj.chunk, &asoc->ulpq);
 
 			asoc->stream.si->ulpevent_data(&asoc->ulpq,
 						       cmd->obj.chunk,
@@ -1475,8 +1480,8 @@ static int sctp_cmd_interpreter(enum sctp_event_type event_type,
 
 		case SCTP_CMD_EVENT_ULP:
 			/* Send a notification to the sockets layer.  */
-			pr_debug("%s: sm_sideff: event_up:%p, ulpq:%p\n",
-				 __func__, cmd->obj.ulpevent, &asoc->ulpq);
+			ASCTP_LOG4("sm_sideff: event_up:%p, ulpq:%p\n",
+				cmd->obj.ulpevent, &asoc->ulpq);
 
 			asoc->stream.si->enqueue_event(&asoc->ulpq,
 						       cmd->obj.ulpevent);
@@ -1546,8 +1551,17 @@ static int sctp_cmd_interpreter(enum sctp_event_type event_type,
 			timeout = asoc->timeouts[cmd->obj.to];
 			BUG_ON(!timeout);
 
-			if (!timer_reduce(timer, jiffies + timeout))
+			/*
+			 * SCTP has a hard time with timer starts.  Because we process
+			 * timer starts as side effects, it can be hard to tell if we
+			 * have already started a timer or not, which leads to BUG
+			 * halts when we call add_timer. So here, instead of just starting
+			 * a timer, if the timer is already started, and just mod
+			 * the timer with the shorter of the two expiration times
+			 */
+			if (!timer_pending(timer))
 				sctp_association_hold(asoc);
+			timer_reduce(timer, jiffies + timeout);
 			break;
 
 		case SCTP_CMD_TIMER_RESTART:
@@ -1642,11 +1656,12 @@ static int sctp_cmd_interpreter(enum sctp_event_type event_type,
 			break;
 
 		case SCTP_CMD_REPORT_BAD_TAG:
-			pr_debug("%s: vtag mismatch!\n", __func__);
+			ASCTP_LOG4("vtag mismatch!\n");
 			break;
 
 		case SCTP_CMD_STRIKE:
 			/* Mark one strike against a transport.  */
+			ASCTP_LOG0("SCTP_CMD_STRIKE\n");
 			sctp_do_8_2_transport_strike(commands, asoc,
 						    cmd->obj.transport, 0);
 			break;
