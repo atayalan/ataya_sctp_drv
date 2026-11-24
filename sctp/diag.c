@@ -73,27 +73,19 @@ static int inet_diag_msg_sctpladdrs_fill(struct sk_buff *skb,
 	struct nlattr *attr;
 	void *info = NULL;
 
-	rcu_read_lock();
 	list_for_each_entry_rcu(laddr, address_list, list)
 		addrcnt++;
-	rcu_read_unlock();
 
 	attr = nla_reserve(skb, INET_DIAG_LOCALS, addrlen * addrcnt);
 	if (!attr)
 		return -EMSGSIZE;
 
 	info = nla_data(attr);
-	rcu_read_lock();
 	list_for_each_entry_rcu(laddr, address_list, list) {
 		memcpy(info, &laddr->a, sizeof(laddr->a));
 		memset(info + sizeof(laddr->a), 0, addrlen - sizeof(laddr->a));
 		info += addrlen;
-
-		if (!--addrcnt)
-			break;
 	}
-	WARN_ON_ONCE(addrcnt);
-	rcu_read_unlock();
 
 	return 0;
 }
@@ -231,15 +223,14 @@ struct sctp_comm_param {
 	bool net_admin;
 };
 
-static size_t inet_assoc_attr_size(struct sock *sk,
-				   struct sctp_association *asoc)
+static size_t inet_assoc_attr_size(struct sctp_association *asoc)
 {
 	int addrlen = sizeof(struct sockaddr_storage);
 	int addrcnt = 0;
 	struct sctp_sockaddr_entry *laddr;
 
 	list_for_each_entry_rcu(laddr, &asoc->base.bind_addr.address_list,
-				list, lockdep_sock_is_held(sk))
+				list)
 		addrcnt++;
 
 	return	  nla_total_size(sizeof(struct sctp_info))
@@ -265,17 +256,14 @@ static int sctp_sock_dump_one(struct sctp_endpoint *ep, struct sctp_transport *t
 	if (err)
 		return err;
 
+	rep = nlmsg_new(inet_assoc_attr_size(assoc), GFP_KERNEL);
+	if (!rep)
+		return -ENOMEM;
+
 	lock_sock(sk);
-
-	if (ep != assoc->ep || assoc->base.dead) {
-		err = -ESTALE;
-		goto out_unlock;
-	}
-
-	rep = nlmsg_new(inet_assoc_attr_size(sk, assoc), GFP_KERNEL);
-	if (!rep) {
-		err = -ENOMEM;
-		goto out_unlock;
+	if (ep != assoc->ep) {
+		err = -EAGAIN;
+		goto out;
 	}
 
 	err = inet_sctp_diag_fill(sk, assoc, rep, req, sk_user_ns(NETLINK_CB(skb).sk),
@@ -290,9 +278,8 @@ static int sctp_sock_dump_one(struct sctp_endpoint *ep, struct sctp_transport *t
 	return nlmsg_unicast(sock_net(skb->sk)->diag_nlsk, rep, NETLINK_CB(skb).portid);
 
 out:
-	kfree_skb(rep);
-out_unlock:
 	release_sock(sk);
+	kfree_skb(rep);
 	return err;
 }
 
@@ -377,15 +364,10 @@ static int sctp_ep_dump(struct sctp_endpoint *ep, void *p)
 	struct inet_sock *inet = inet_sk(sk);
 	int err = 0;
 
-	lock_sock(sk);
-	if (ep->base.dead)
-		goto out;
-
-	/* Skip eps with assocs if non-LISTEN states were requested, since
+	/* Skip eps with assocs if LISTEN wasn't requested, since
 	 * they'll be dumped by sctp_sock_dump() during assoc traversal.
 	 */
-	if ((r->idiag_states & ~(TCPF_LISTEN | TCPF_CLOSE)) &&
-	    !list_empty(&ep->asocs))
+	if (!(r->idiag_states & TCPF_LISTEN) && !list_empty(&ep->asocs))
 		goto out;
 
 	if (r->sdiag_family != AF_UNSPEC &&
@@ -406,7 +388,6 @@ static int sctp_ep_dump(struct sctp_endpoint *ep, void *p)
 				  cb->nlh->nlmsg_seq, NLM_F_MULTI,
 				  cb->nlh, commp->net_admin);
 out:
-	release_sock(sk);
 	return err;
 }
 
