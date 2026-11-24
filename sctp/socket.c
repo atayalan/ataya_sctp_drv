@@ -1859,7 +1859,11 @@ static int sctp_sendmsg_to_asoc(struct sctp_association *asoc,
 		if (asoc->ep->intl_enable) {
 			timeo = sock_sndtimeo(sk, 0);
 			err = sctp_wait_for_connect(asoc, &timeo);
-			if (err) {
+			if (err || sk->sk_shutdown & RCV_SHUTDOWN) {
+				err = -ESRCH;
+				goto err;
+			}
+			if (sinfo->sinfo_stream >= asoc->stream.outcnt) {
 				err = -ESRCH;
 				goto err;
 			}
@@ -5344,10 +5348,14 @@ int sctp_for_each_endpoint(int (*cb)(struct sctp_endpoint *, void *),
 		read_lock_bh(&head->lock);
 #ifdef ATAYA_SUPPORT_VER_5_15_0_134
 		sctp_for_each_hentry(ep, &head->chain) {
+			sctp_endpoint_hold(ep);
 			err = cb(ep, p);
+			sctp_endpoint_put(ep);
 #else
 		sctp_for_each_hentry(epb, &head->chain) {
+			sctp_endpoint_hold(sctp_ep(epb));
 			err = cb(sctp_ep(epb), p);
+			sctp_endpoint_put(sctp_ep(epb));
 #endif
 			if (err)
 				break;
@@ -7018,7 +7026,7 @@ static int sctp_getsockopt_peer_auth_chunks(struct sock *sk, int len,
 
 	/* See if the user provided enough room for all the data */
 	num_chunks = ntohs(ch->param_hdr.length) - sizeof(struct sctp_paramhdr);
-	if (len < num_chunks)
+	if (len < sizeof(struct sctp_authchunks) + num_chunks)
 		return -EINVAL;
 
 	if (copy_to_user(to, ch->chunks, num_chunks))
@@ -9430,6 +9438,8 @@ static int sctp_wait_for_connect(struct sctp_association *asoc, long *timeo_p)
 		release_sock(sk);
 		current_timeo = schedule_timeout(current_timeo);
 		lock_sock(sk);
+		if (sk != asoc->base.sk)
+			goto do_error;
 
 		*timeo_p = current_timeo;
 	}
