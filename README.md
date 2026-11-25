@@ -20,8 +20,14 @@ make TARGET=ataya clean
 make TARGET=ataya
 ```
 
-The build uses the running kernel's headers through `uname -r`; build this
-branch on a host running `7.0.0-31-generic` to produce the matching module.
+The build uses the running kernel's headers through `uname -r`. This branch
+builds `7.0.0-43-generic`; build `7.0.0-31-generic` from commit `ae9e64e`.
+To build for another installed kernel, pass its version and the compiler that
+built it:
+
+```sh
+make TARGET=ataya KVERSION=7.0.0-43-generic CC=x86_64-linux-gnu-gcc-13
+```
 
 # Runtime update the sctp kernel module
 * rmmod sctp
