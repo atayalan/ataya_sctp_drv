@@ -49,6 +49,12 @@
 
 #include "ataya_log.h"
 
+/* Ubuntu 6.8.0-151 declares this in include/net/sctp/auth.h; the 6.8.0-149
+ * headers the module is built against do not have it yet.
+ */
+bool sctp_auth_verify_cookie_params(const struct sctp_endpoint *ep,
+				    const struct sctp_cookie *cookie);
+
 static struct sctp_chunk *sctp_make_control(const struct sctp_association *asoc,
 					    __u8 type, __u8 flags, int paylen,
 					    gfp_t gfp);
