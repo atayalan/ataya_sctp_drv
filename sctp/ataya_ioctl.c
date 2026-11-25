@@ -202,8 +202,8 @@ static void aioctl_dump_sctp_cookie(struct sctp_cookie *c,
     ataya_c->adaptation_ind = c->adaptation_ind;
 
     memcpy(&ataya_c->auth_random, &c->auth_random, sizeof(c->auth_random));
-    memcpy(&ataya_c->auth_random, &c->auth_hmacs, sizeof(c->auth_hmacs));
-    memcpy(&ataya_c->auth_random, &c->auth_chunks, sizeof(c->auth_chunks));
+    memcpy(&ataya_c->auth_hmacs, &c->auth_hmacs, sizeof(c->auth_hmacs));
+    memcpy(&ataya_c->auth_chunks, &c->auth_chunks, sizeof(c->auth_chunks));
    
 
     ataya_c->raw_addr_list_len = c->raw_addr_list_len;
